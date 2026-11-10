@@ -6,6 +6,18 @@ import type { Config } from './config.ts';
 import { ProviderError } from './domain.ts';
 import { randomUUID } from 'node:crypto';
 export interface R2Config {accountId?:string;endpoint?:string;bucket:string;accessKeyId:string;secretAccessKey:string;publicBaseUrl:string}
+export function r2UploadError(error: unknown): ProviderError {
+ const e=error as {name?:string;code?:string;$metadata?:{httpStatusCode?:number}}|null;
+ const name=e?.name, status=e?.$metadata?.httpStatusCode;
+ if(name==='InvalidAccessKeyId')return new ProviderError('R2: Access Key ID inválido. Gere credenciais S3 do R2 e salve a conexão novamente.',401);
+ if(name==='SignatureDoesNotMatch')return new ProviderError('R2: assinatura inválida. Confira o Secret Access Key, o Account ID e o relógio da VPS.',401);
+ if(name==='NoSuchBucket')return new ProviderError('R2: bucket não encontrado. Confira o nome exato do bucket e o Account ID da mesma conta Cloudflare.',400);
+ if(name==='AccessDenied'||status===403)return new ProviderError('R2: acesso negado. O token precisa de permissão de leitura e escrita de objetos no bucket configurado.',403);
+ if(status===401)return new ProviderError('R2: autenticação recusada. Confira o Access Key ID e o Secret Access Key das credenciais S3 do R2.',401);
+ if(['ENOTFOUND','EAI_AGAIN'].includes(e?.code||''))return new ProviderError('R2: não foi possível resolver o endpoint. Confira o Account ID e o DNS da VPS.',503);
+ if(['AbortError','TimeoutError','RequestTimeout'].includes(name||''))return new ProviderError('R2: o upload excedeu o prazo ou foi interrompido. Confira a conexão da VPS e tente novamente.',503);
+ return new ProviderError('O envio ao R2 não foi concluído. Confira a conexão da VPS e as configurações do armazenamento e tente novamente.',503);
+}
 export async function getStorage(db:Connection,tenantId:string,config:Config){
  const stored=await integration<R2Config>(db,tenantId,'r2',config.MASTER_KEY);
  const value=stored||{endpoint:config.R2_ENDPOINT,bucket:config.R2_BUCKET,accessKeyId:config.R2_ACCESS_KEY_ID,secretAccessKey:config.R2_SECRET_ACCESS_KEY,publicBaseUrl:config.R2_PUBLIC_BASE_URL};
@@ -20,7 +32,7 @@ export async function uploadVideo(db:Connection,tenant:string,config:Config,file
  const storage=await getStorage(db,tenant,config);const key=`${tenant}/videos/${videoId}/v${version}-${randomUUID()}.mp4`;const stat=await fs.stat(filename);
  const deadline=AbortSignal.timeout(600000),abortSignal=signal?AbortSignal.any([signal,deadline]):deadline;
  try{await storage.client.send(new PutObjectCommand({Bucket:storage.bucket,Key:key,Body:createReadStream(filename),ContentLength:stat.size,ContentType:'video/mp4',CacheControl:'public,max-age=31536000,immutable'}),{abortSignal});}
- catch{throw new ProviderError('O envio ao R2 não foi concluído. Confira as credenciais e tente novamente.',503);}
+ catch(error){throw r2UploadError(error);}
  finally{storage.client.destroy();}
  return {key,url:`${storage.publicBaseUrl}/${key}`,size:stat.size};
 }
