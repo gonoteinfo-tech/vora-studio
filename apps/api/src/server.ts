@@ -1,0 +1,10 @@
+import { createDb, migrate } from '../../../packages/core/src/db.ts';
+import { loadConfig } from '../../../packages/core/src/config.ts';
+import { buildApp } from './app.ts';
+const config = loadConfig();
+const db = createDb(config.DATABASE_URL);
+await migrate(db);
+const app = await buildApp(config, db);
+await app.listen({ host: '0.0.0.0', port: config.PORT });
+let stopping = false;
+for (const signal of ['SIGINT','SIGTERM']) process.on(signal, async () => { if (stopping) return; stopping = true; await app.close(); await db.end(); process.exit(0); });

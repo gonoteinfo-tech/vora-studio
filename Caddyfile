@@ -1,0 +1,9 @@
+{$VORA_DOMAIN} {
+  encode zstd gzip
+  header {
+    -Server
+    Strict-Transport-Security "max-age=31536000"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+  reverse_proxy api:4000
+}

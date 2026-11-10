@@ -1,0 +1,89 @@
+name: vora
+x-app: &app
+  image: vora-studio:local
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=256m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  volumes:
+    - media:/app/var
+  depends_on:
+    postgres:
+      condition: service_healthy
+  stop_grace_period: 90s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vora
+      POSTGRES_USER: vora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Gere os segredos antes de iniciar}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U vora -d vora"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 0.5
+  api:
+    <<: *app
+    command: [npm, start]
+    environment:
+      DATABASE_URL: postgres://vora:${POSTGRES_PASSWORD}@postgres:5432/vora
+      NODE_OPTIONS: --max-old-space-size=384
+    expose: ["4000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    mem_limit: 512m
+    cpus: 1.0
+  worker:
+    <<: *app
+    command: [npm, run, worker]
+    environment:
+      DATABASE_URL: postgres://vora:${POSTGRES_PASSWORD}@postgres:5432/vora
+      NODE_OPTIONS: --max-old-space-size=384
+      WORKER_NAME: main
+    healthcheck:
+      test: [CMD, node, -e, "const fs=require('fs');try{const s=JSON.parse(fs.readFileSync('/app/var/health/main.json'));process.exit(Date.now()-Date.parse(s.updatedAt)<90000?0:1)}catch{process.exit(1)}"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    mem_limit: 1536m
+    cpus: 2.0
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VORA_DOMAIN: ${VORA_DOMAIN:?Defina o domínio do estúdio}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.25
+volumes:
+  postgres:
+  media:
+  caddy_data:
+  caddy_config:
