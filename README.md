@@ -8,6 +8,8 @@ O pacote contém a aplicação para VPS, não apenas as telas. A prévia hospeda
 
 ## Instalar na VPS
 
+**AWS:** consulte o [guia completo de instalação no Amazon EC2](docs/INSTALACAO-AWS.md), com criação da instância, acesso pelo Windows, repositório privado, domínio, HTTPS, backup e diagnóstico.
+
 Pré-requisitos: Linux, Docker Engine e Docker Compose v2, domínio apontado à VPS e portas 80/443 disponíveis. Para o perfil de recursos fornecido, planeje 4 vCPU, 4 GB de RAM e ao menos 20 GB de disco livre. A capacidade real depende da duração dos vídeos e deve ser medida na sua VPS.
 
 1. Extraia este pacote em uma pasta, por exemplo `/opt/vora`.
