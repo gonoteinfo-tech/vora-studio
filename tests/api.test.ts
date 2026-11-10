@@ -29,6 +29,9 @@ test('API enforces tenant ownership, CSRF, validation and secure sessions', asyn
   const cookie = String(login.headers['set-cookie']).split(';')[0];
   const csrf = login.json().csrfToken;
   const headers = { cookie, origin: config.APP_ORIGIN, 'x-csrf-token': csrf };
+  const overview = await app.inject({ method: 'GET', url: '/api/overview', headers });
+  assert.equal(overview.statusCode, 200, overview.body);
+  assert.deepEqual(overview.json().trend, []);
   const session = await app.inject({ method: 'GET', url: '/api/auth/session', headers: { cookie } });
   assert.equal(session.statusCode, 200);
   const crossTenant = await app.inject({ method: 'GET', url: `/api/videos/${videoB}`, headers });

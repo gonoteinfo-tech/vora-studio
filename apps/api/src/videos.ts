@@ -229,7 +229,7 @@ export async function registerVideos(app: FastifyInstance, db: Database, config:
       COALESCE(sum(size_bytes) FILTER(WHERE object_key IS NOT NULL),0)::text storage_bytes FROM videos WHERE tenant_id=$1 AND deleted_at IS NULL`, [a.tenantId]);
     const sources = await db.query('SELECT count(*)::int n FROM sources WHERE tenant_id=$1 AND enabled=true AND archived=false', [a.tenantId]);
     const jobs = await db.query(`SELECT lane,state,count(*)::int n FROM pipeline_jobs WHERE tenant_id=$1 AND state IN ('available','running','dead') GROUP BY lane,state`, [a.tenantId]);
-    const trend = await db.query(`SELECT to_char(published_at AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') day,count(*)::int published FROM videos WHERE tenant_id=$1 AND published_at>=now()-interval '7 days' GROUP BY day ORDER BY day`, [a.tenantId]);
+    const trend = await db.query(`SELECT to_char(published_at AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') AS publish_date,count(*)::int published FROM videos WHERE tenant_id=$1 AND published_at>=now()-interval '7 days' GROUP BY publish_date ORDER BY publish_date`, [a.tenantId]);
     return { metrics: { totalVideos: r.rows[0].total, processing: r.rows[0].processing, review: r.rows[0].review, publishedToday: r.rows[0].published_today, storageBytes: Number(r.rows[0].storage_bytes), activeSources: sources.rows[0].n }, jobs: jobs.rows, trend: trend.rows };
   });
   app.get('/api/events', async request => {
