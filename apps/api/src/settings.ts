@@ -29,7 +29,7 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     const raw = (await db.query('SELECT settings FROM tenants WHERE id=$1', [a.tenantId])).rows[0].settings;
     return { settings: { ...safe, logoUrl: raw.logoPath ? `/api/assets/logo?v=${encodeURIComponent(path.basename(raw.logoPath))}` : undefined }, integrations: {
       meta: accounts.length > 0, gemini: integrations.some(i => i.provider === 'gemini') || Boolean(config.GEMINI_API_KEY),
-      brightdata: integrations.some(i => i.provider === 'brightdata') || Boolean(config.BRIGHTDATA_KEY),
+      apify: integrations.some(i => i.provider === 'apify') || Boolean(config.APIFY_API_TOKEN),
       r2: integrations.some(i => i.provider === 'r2') || Boolean(config.R2_BUCKET && config.R2_ACCESS_KEY_ID && config.R2_PUBLIC_BASE_URL),
       metaOAuthAvailable: Boolean(config.META_APP_ID && config.META_APP_SECRET)
     }, accounts: accounts.map(a => ({ id: a.id, network: a.network, remoteId: a.remote_id, name: a.name, enabled: a.enabled })) };
@@ -46,13 +46,15 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     if (!r.rows[0]) throw httpError(404, 'Conta não encontrada.'); return { ok: true };
   });
   app.post('/api/integrations/:provider', async request => {
-    const a = owner(request), provider = z.enum(['gemini','brightdata','r2','meta']).parse((request.params as any).provider);
+    const a = owner(request), provider = z.enum(['gemini','apify','r2','meta']).parse((request.params as any).provider);
     if (provider === 'gemini') {
       const value = z.object({ apiKey: z.string().min(10).max(500) }).strict().parse(request.body);
       await saveIntegration(db, a.tenantId, provider, value, config.MASTER_KEY);
-    } else if (provider === 'brightdata') {
-      const value = z.object({ apiKey: z.string().min(10).max(500), instagramDataset: z.string().regex(/^gd_[a-z0-9]+$/).optional(), facebookDataset: z.string().regex(/^gd_[a-z0-9]+$/).optional() }).strict().parse(request.body);
+    } else if (provider === 'apify') {
+      const actor=z.string().regex(/^[a-zA-Z0-9_-]+[~/][a-zA-Z0-9_-]+$/).max(120);
+      const value = z.object({ apiToken: z.string().min(10).max(500), instagramActor: actor.optional(), facebookActor: actor.optional() }).strict().parse(request.body);
       await saveIntegration(db, a.tenantId, provider, value, config.MASTER_KEY);
+      await db.query('DELETE FROM integrations WHERE tenant_id=$1 AND provider=$2',[a.tenantId,'brightdata']);
     } else if (provider === 'r2') {
       const value = z.object({ accountId: z.string().regex(/^[a-f0-9]{32}$/), bucket: z.string().regex(/^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$/), accessKeyId: z.string().min(10).max(300), secretAccessKey: z.string().min(10).max(500), publicBaseUrl: z.url().max(500).refine(v => { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && !u.port; }, 'Use uma URL HTTPS pública.') }).strict().parse(request.body);
       await saveIntegration(db, a.tenantId, provider, value, config.MASTER_KEY);
@@ -66,7 +68,7 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     await event(db, a.tenantId, 'integration', `Configuração de ${provider} salva com proteção de credenciais.`); return { ok: true };
   });
   app.delete('/api/integrations/:provider', async request => {
-    const a = owner(request), provider = z.enum(['gemini','brightdata','r2','meta']).parse((request.params as any).provider);
+    const a = owner(request), provider = z.enum(['gemini','apify','r2','meta']).parse((request.params as any).provider);
     if (provider === 'meta') await db.query('UPDATE accounts SET enabled=false,encrypted_token=$2 WHERE tenant_id=$1', [a.tenantId, encryptSecret({}, config.MASTER_KEY, a.tenantId)]);
     else await db.query('DELETE FROM integrations WHERE tenant_id=$1 AND provider=$2', [a.tenantId, provider]);
     return { ok: true };

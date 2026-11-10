@@ -16,7 +16,7 @@ Data: 10 de novembro de 2026. Ambiente local Node 24.22.1.
 | QA visual mobile | Revisão visual concluída em viewport de 390 × 844: navegação, importação e configurações sem transbordamento horizontal |
 | Provedores reais / capacidade da VPS | Pendentes das credenciais e do ambiente de destino |
 
-A validação local não demonstra concorrência entre processos PostgreSQL reais, permissões aprovadas da Meta, disponibilidade de dados da Bright Data, limites comerciais da conta, política R2 nem tempo de execução na sua VPS. Faça um ensaio controlado após instalar e conectar os serviços. O painel de produção inicia vazio, com publicação automática desativada.
+A validação local não demonstra concorrência entre processos PostgreSQL reais, permissões aprovadas da Meta, disponibilidade dos Actors e dados da Apify, limites comerciais da conta, política R2 nem tempo de execução na sua VPS. Faça um ensaio controlado após instalar e conectar os serviços. O painel de produção inicia vazio, com publicação automática desativada.
 
 ## Atualização visual — 10 de novembro de 2026
 

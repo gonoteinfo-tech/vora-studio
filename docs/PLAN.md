@@ -26,7 +26,7 @@ Spec: docs/DESIGN.md.
 - [x] Testar isolamento, sessões, validação e ações idempotentes.
 
 ## Task 3 — Integrações e workers
-- [x] Bright Data assíncrona com reutilização de snapshot; yt-dlp com egress validado.
+- [x] Apify assíncrona com reutilização de execução; yt-dlp com egress validado.
 - [x] Download limitado, Gemini, FFmpeg, upload R2 e publicação por destino.
 - [x] Falhas recuperáveis, ambiguous publish, limites por conta e limpeza segura.
 - [x] Verificar contratos de provider com transporte simulado e fila com PGlite.

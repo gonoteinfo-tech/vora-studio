@@ -7,16 +7,16 @@ import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { uploadVideo, deleteRemoteVideo } from '../../../packages/core/src/storage.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
-import { brightData } from './discovery.ts';
+import { apify } from './discovery.ts';
 import { finalizeReady, jobVideo, nextJob, workdir, type Context } from './context.ts';
 async function activeVideo(ctx:Context,job:Job){const v=await jobVideo(ctx,job);if(v.deleted_at||v.stage==='cancelled'||(job.payload.version&&job.payload.version!==v.media_version)){await ctx.queue.complete(job);return null;}return v;}
 export async function download(ctx:Context,job:Job){
  const v=await activeVideo(ctx,job);if(!v)return;
  let mediaUrl=v.metadata.mediaUrl as string|undefined;
  // Manual Instagram/Facebook links use the configured scraper before falling back to yt-dlp.
- const hasBrightData=Boolean(ctx.config.BRIGHTDATA_KEY||(await ctx.db.query(`SELECT provider FROM integrations WHERE tenant_id=$1 AND provider='brightdata'`,[job.tenant_id])).rows.length);
- if(!mediaUrl&&['instagram','facebook'].includes(v.platform)&&hasBrightData){
-  const provider=await brightData(ctx,job.tenant_id);let snapshot=v.metadata.snapshotId;
+ const hasApify=Boolean(ctx.config.APIFY_API_TOKEN||(await ctx.db.query(`SELECT provider FROM integrations WHERE tenant_id=$1 AND provider='apify'`,[job.tenant_id])).rows.length);
+ if(!mediaUrl&&['instagram','facebook'].includes(v.platform)&&hasApify){
+  const provider=await apify(ctx,job.tenant_id);let snapshot=v.metadata.snapshotId;
   if(!snapshot){
    if(v.metadata.snapshotState==='triggering'&&!job.payload.manualRetry)throw new ProviderError('O disparo da coleta deste vídeo não foi confirmado. Confira o provedor antes de tentar novamente.',400);
    await ctx.queue.withLease(job,async c=>{await c.query(`UPDATE videos SET stage='downloading',metadata=metadata||$3::jsonb WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id,JSON.stringify({snapshotState:'triggering'})]);await c.query(`UPDATE pipeline_jobs SET payload=payload-'manualRetry' WHERE id=$1`,[job.id]);});

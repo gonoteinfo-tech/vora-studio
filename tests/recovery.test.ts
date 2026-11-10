@@ -67,13 +67,13 @@ test('Facebook verification failure remains recoverable after credentials are re
 });
 test('a known snapshot that becomes ready after 46 minutes can still be collected',async t=>{
  const f=await fixture();t.after(()=>f.close());const source=(await f.db.query(`INSERT INTO sources(tenant_id,platform,handle,name,url,snapshot_id,snapshot_status,snapshot_started_at) VALUES($1,'instagram','canal','Canal','https://instagram.com/canal','old-snapshot','running',now()-interval '46 minutes') RETURNING id`,[f.tenant])).rows[0].id;
- let triggers=0;f.ctx.brightDataFactory=()=>({trigger:async()=>{triggers++;return 'new-snapshot';},progress:async()=>'ready',results:async()=>[{url:'https://instagram.com/reel/Fresh123/',description:'Texto de origem',video_url:'https://cdninstagram.com/file.mp4'}]} as any);
+ let triggers=0;f.ctx.apifyFactory=()=>({trigger:async()=>{triggers++;return 'new-snapshot';},progress:async()=>'ready',results:async()=>[{url:'https://instagram.com/reel/Fresh123/',caption:'Texto de origem',videoUrl:'https://cdninstagram.com/file.mp4'}]} as any);
  await enqueue(f.db,{tenantId:f.tenant,sourceId:source,kind:'collect',dedupeKey:'old-collect'});await collect(f.ctx,(await f.queue.claim('discovery'))!);
  assert.equal((await f.db.query('SELECT collected FROM sources WHERE id=$1',[source])).rows[0].collected,1);assert.equal(triggers,0);
 });
 test('a failed manual-import snapshot is cleared so an explicit retry can start a new collection',async t=>{
  const f=await fixture();t.after(()=>f.close());await f.db.query('DELETE FROM publications');await f.db.query(`UPDATE videos SET stage='queued',metadata=$2::jsonb WHERE id=$1`,[f.video,JSON.stringify({snapshotId:'failed-snapshot',snapshotState:'running',snapshotStartedAt:new Date().toISOString()})]);
- let triggers=0;f.ctx.brightDataFactory=()=>({progress:async()=>'failed',trigger:async()=>{triggers++;return 'fresh-snapshot';}} as any);
+ let triggers=0;f.ctx.apifyFactory=()=>({progress:async()=>'failed',trigger:async()=>{triggers++;return 'fresh-snapshot';}} as any);
  const key=`download:${f.video}:v1`;await enqueue(f.db,{tenantId:f.tenant,videoId:f.video,kind:'download',dedupeKey:key,payload:{version:1}});const first=(await f.queue.claim('io'))!;
  await assert.rejects(()=>download(f.ctx,first));assert.equal((await f.row()).metadata.snapshotId,undefined);
  await f.queue.fail(first,'Snapshot falhou',true);await enqueue(f.db,{tenantId:f.tenant,videoId:f.video,kind:'download',dedupeKey:key,payload:{version:1,manualRetry:true,pollDeadline:new Date(Date.now()+2700000).toISOString()}});

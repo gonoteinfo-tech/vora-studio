@@ -6,8 +6,8 @@ import type { Config } from '../../../packages/core/src/config.ts';
 import { ProviderError, type JobKind } from '../../../packages/core/src/domain.ts';
 import { schedulePublications } from '../../api/src/videos.ts';
 import type { MetaPublisher } from '../../../packages/core/src/providers.ts';
-import type {BrightData,BrightDataConfig} from '../../../packages/core/src/providers.ts';
-export interface Context {db:Database;queue:Queue;config:Config;signal:AbortSignal;metaFactory?:(token:string)=>MetaPublisher;brightDataFactory?:(config:BrightDataConfig)=>BrightData}
+import type {Apify,ApifyConfig} from '../../../packages/core/src/providers.ts';
+export interface Context {db:Database;queue:Queue;config:Config;signal:AbortSignal;metaFactory?:(token:string)=>MetaPublisher;apifyFactory?:(config:ApifyConfig)=>Apify}
 export async function jobVideo(ctx:Context,job:Job){
  const v=(await ctx.db.query('SELECT * FROM videos WHERE id=$1 AND tenant_id=$2',[job.video_id,job.tenant_id])).rows[0];
  if(!v)throw new ProviderError('O vídeo desta tarefa não está mais disponível.',400);

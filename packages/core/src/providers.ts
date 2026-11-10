@@ -1,31 +1,43 @@
 import { safeJson, type HttpOptions } from './network.ts';
 import { parseVideoUrl, ProviderError, validateCaption, type Platform } from './domain.ts';
 export type JsonClient = <T = any>(url: string, options: HttpOptions) => Promise<T>;
-export interface BrightDataConfig { apiKey: string; instagramDataset?: string; facebookDataset?: string; instagramDiscoverBy?: string; facebookDiscoverBy?: string }
-export class BrightData {
-  constructor(private config: BrightDataConfig, private http: JsonClient = safeJson) {}
-  async trigger(platform: string, url: string, count: number, direct = false): Promise<string> {
-    const dataset = platform === 'instagram' ? this.config.instagramDataset : this.config.facebookDataset;
-    if (!dataset) throw new ProviderError(`Configure o dataset de ${platform} na conexão Bright Data.`, 401);
-    const params = new URLSearchParams({ dataset_id: dataset, include_errors: 'true', limit_per_input: String(Math.min(count,50)) });
-    if (!direct) { params.set('type','discover_new'); params.set('discover_by', platform==='instagram'?(this.config.instagramDiscoverBy||'url_all_reels'):(this.config.facebookDiscoverBy||'url')); }
-    const response = await this.http<any>(`https://api.brightdata.com/datasets/v3/trigger?${params}`, {
-      allowedHosts: ['api.brightdata.com'], method: 'POST', headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify([direct ? { url } : { url, num_of_posts: Math.min(count,50) }]), timeoutMs: 30_000
-    });
-    if (typeof response.snapshot_id !== 'string' || !/^[\w-]{3,150}$/.test(response.snapshot_id)) throw new ProviderError('A coleta não retornou um snapshot válido.', 502);
-    return response.snapshot_id;
+export interface ApifyConfig { apiToken: string; instagramActor?: string; facebookActor?: string }
+export class Apify {
+  constructor(private config: ApifyConfig, private http: JsonClient = safeJson) {}
+  private actor(platform: string) {
+    const actor = platform === 'instagram' ? this.config.instagramActor || 'apify/instagram-reel-scraper' : this.config.facebookActor || 'apify/facebook-reels-scraper';
+    if (!/^[a-zA-Z0-9_-]+(?:[~/][a-zA-Z0-9_-]+)$/.test(actor)) throw new ProviderError('O identificador do Actor Apify é inválido.', 400);
+    return actor.replace('/', '~');
   }
-  async progress(snapshot: string): Promise<'starting'|'running'|'ready'|'failed'> {
-    const response = await this.http<any>(`https://api.brightdata.com/datasets/v3/progress/${encodeURIComponent(snapshot)}`, { allowedHosts:['api.brightdata.com'], headers:{Authorization:`Bearer ${this.config.apiKey}`} });
-    if (!['starting','running','ready','failed'].includes(response.status)) throw new ProviderError('O provedor retornou um estado de coleta desconhecido.',502);
-    return response.status;
+  private options(method?: 'POST', body?: unknown) {
+    return { allowedHosts:['api.apify.com'], method, headers:{Authorization:`Bearer ${this.config.apiToken}`,'Content-Type':'application/json'}, body:body===undefined?undefined:JSON.stringify(body), timeoutMs:30_000 };
   }
-  async results(snapshot: string): Promise<any[]> {
-    const data = await this.http<any>(`https://api.brightdata.com/datasets/v3/snapshot/${encodeURIComponent(snapshot)}?format=json`, { allowedHosts:['api.brightdata.com'], headers:{Authorization:`Bearer ${this.config.apiKey}`} });
-    const rows = Array.isArray(data) ? data : data?.data || data?.results;
-    if (!Array.isArray(rows)) throw new ProviderError('A coleta retornou dados em um formato inesperado.',502);
-    return rows.slice(0,1000);
+  async trigger(platform: string, url: string, count: number, _direct = false): Promise<string> {
+    if (!['instagram','facebook'].includes(platform)) throw new ProviderError('Apify só coleta fontes do Instagram ou Facebook.',400);
+    const input = platform === 'instagram'
+      ? { username:[url], resultsLimit:Math.min(Math.max(1,count),50) }
+      : { startUrls:[{url}], resultsLimit:Math.min(Math.max(1,count),50) };
+    const response = await this.http<any>(`https://api.apify.com/v2/acts/${this.actor(platform)}/runs`, this.options('POST',input));
+    const id=response?.data?.id;
+    if(typeof id!=='string'||! /^[\w-]{3,150}$/.test(id))throw new ProviderError('A Apify não retornou um ID de execução válido.',502);
+    return id;
+  }
+  async progress(runId: string): Promise<'starting'|'running'|'ready'|'failed'> {
+    const response=await this.http<any>(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}`,this.options());
+    const status=response?.data?.status;
+    if(['READY','RUNNING'].includes(status))return 'running';
+    if(status==='SUCCEEDED')return 'ready';
+    if(['FAILED','ABORTED','TIMED-OUT'].includes(status))return 'failed';
+    if(['CREATED','QUEUED'].includes(status))return 'starting';
+    throw new ProviderError('A Apify retornou um estado de execução desconhecido.',502);
+  }
+  async results(runId: string): Promise<any[]> {
+    const run=await this.http<any>(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}`,this.options());
+    const datasetId=run?.data?.defaultDatasetId;
+    if(typeof datasetId!=='string'||! /^[\w-]{3,150}$/.test(datasetId))throw new ProviderError('A execução da Apify terminou sem um dataset válido.',502);
+    const data=await this.http<any>(`https://api.apify.com/v2/datasets/${encodeURIComponent(datasetId)}/items?format=json&clean=true&limit=1000`,this.options());
+    if(!Array.isArray(data))throw new ProviderError('A Apify retornou dados em um formato inesperado.',502);
+    return data.slice(0,1000);
   }
 }
 export interface CollectedVideo { platform: Platform; externalId: string; sourceUrl: string; caption: string; title: string; author: string; mediaUrl?: string; sourcePublishedAt?: string }
@@ -33,14 +45,15 @@ export function normalizeCollected(rows: any[], platform: Platform, author: stri
   const result: CollectedVideo[]=[];
   for (const row of rows) {
     if (!row || typeof row !== 'object' || row.error) continue;
-    const url=row.url||row.post_url||row.webpage_url||row.reel_url;
+    const url=row.url||row.post_url||row.webpage_url||row.reel_url||row.topLevelReelUrl||row.shareable_url;
     if (typeof url!=='string')continue;
     let parsed;try{parsed=parseVideoUrl(url);}catch{continue;}
     if(parsed.platform!==platform)continue;
-    const caption=String(row.description||row.caption||row.title||'').slice(0,12000);
-    const media=row.video_url||row.video?.url||row.video?.download_addr?.url_list?.[0];
-    const date=String(row.date_posted||row.upload_date||row.timestamp||'');
-    result.push({platform,externalId:parsed.externalId,sourceUrl:parsed.canonicalUrl,caption,title:(String(row.title||caption.split('\n')[0]||`Vídeo de @${author}`)).slice(0,180),author:String(row.user_posted||row.username||row.uploader||author).slice(0,100),
+    const caption=String(row.description||row.caption||row.text||row.message?.text||row.title||'').slice(0,12000);
+    const media=row.videoUrl||row.video_url||row.downloadedVideo||row.playback_video?.url||row.playback_video?.video_url||row.video?.url||row.video?.download_addr?.url_list?.[0];
+    const rawDate=row.date_posted||row.upload_date||row.timestamp||row.time||row.creation_time;
+    const date=typeof rawDate==='number'?new Date(rawDate<1e12?rawDate*1000:rawDate).toISOString():String(rawDate||'');
+    result.push({platform,externalId:parsed.externalId,sourceUrl:parsed.canonicalUrl,caption,title:(String(row.title||caption.split('\n')[0]||`Vídeo de @${author}`)).slice(0,180),author:String(row.user_posted||row.username||row.ownerUsername||row.facebookUrl||row.uploader||author).slice(0,100),
       mediaUrl:typeof media==='string'&&media.startsWith('https://')?media:undefined,sourcePublishedAt:date&&Number.isFinite(Date.parse(date))?new Date(date).toISOString():undefined});
   }
   return result;

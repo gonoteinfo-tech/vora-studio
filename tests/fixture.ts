@@ -12,7 +12,7 @@ export async function fixture(network='instagram'){
  const sql=new PGlite();await sql.exec(await fs.readFile(new URL('../db/001-init.sql',import.meta.url),'utf8'));
  const db:any={query:async(text:string,values?:any[])=>{const r=await sql.query(text,values);return {rows:r.rows,rowCount:r.affectedRows??r.rows.length};},connect:async()=>({...db,release(){}}),end:async()=>sql.close()};
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vora-regression-'));
- const config=loadConfig({DATABASE_URL:'postgres://unused/test',APP_ORIGIN:'http://localhost:4000',MASTER_KEY:Buffer.alloc(32,9).toString('base64'),NODE_ENV:'test',DATA_DIR:dir,BRIGHTDATA_KEY:'dummy-key',BRIGHTDATA_IG_DATASET:'gd_test'});
+ const config=loadConfig({DATABASE_URL:'postgres://unused/test',APP_ORIGIN:'http://localhost:4000',MASTER_KEY:Buffer.alloc(32,9).toString('base64'),NODE_ENV:'test',DATA_DIR:dir,APIFY_API_TOKEN:'dummy-token'});
  const tenant=randomUUID(),video=randomUUID(),account=randomUUID(),pub=randomUUID(),user=randomUUID();
  await db.query('INSERT INTO tenants(id,name) VALUES($1,$2)',[tenant,'Regression']);
  await db.query(`INSERT INTO users(id,tenant_id,email,name,password_hash) VALUES($1,$2,'test@example.com','Teste','unused')`,[user,tenant]);

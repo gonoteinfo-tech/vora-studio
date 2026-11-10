@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BrightData, CaptionAI, MetaPublisher, normalizeCollected } from '../packages/core/src/providers.ts';
+import { Apify, CaptionAI, MetaPublisher, normalizeCollected } from '../packages/core/src/providers.ts';
 import { ProviderError } from '../packages/core/src/domain.ts';
-test('Bright Data collection requests several items and reuses a snapshot for polling', async () => {
+test('Apify starts an actor run, polls it, and reads that run dataset', async () => {
   const calls:any[]=[];
-  const http:any=async(url:string,options:any)=>{calls.push({url,options});return url.includes('/trigger')?{snapshot_id:'snapshot-one'}:{status:'running'};};
-  const provider=new BrightData({apiKey:'not-a-real-key',instagramDataset:'gd_test'},http);
-  assert.equal(await provider.trigger('instagram','https://instagram.com/example',10),'snapshot-one');
-  assert.match(calls[0].url,/limit_per_input=10/);
-  assert.equal(JSON.parse(calls[0].options.body)[0].num_of_posts,10);
-  await provider.progress('snapshot-one');await provider.progress('snapshot-one');
-  assert.equal(calls.filter(c=>c.url.includes('/trigger')).length,1);
+  const http:any=async(url:string,options:any)=>{calls.push({url,options});if(url.includes('/runs'))return {data:{id:'run-one',status:'READY',defaultDatasetId:'dataset-one'}};if(url.includes('/actor-runs/'))return {data:{id:'run-one',status:'SUCCEEDED',defaultDatasetId:'dataset-one'}};return [{url:'https://instagram.com/reel/ABC123/',caption:'Texto',videoUrl:'https://cdninstagram.com/file.mp4'}];};
+  const provider=new Apify({apiToken:'not-a-real-key'} as any,http);
+  assert.equal(await provider.trigger('instagram','https://instagram.com/example',10),'run-one');
+  assert.match(calls[0].url,/acts\/apify~instagram-reel-scraper\/runs/);
+  assert.deepEqual(JSON.parse(calls[0].options.body),{username:['https://instagram.com/example'],resultsLimit:10});
+  assert.equal(await provider.progress('run-one'),'ready');
+  const rows=await provider.results('run-one');
+  assert.equal(rows.length,1);assert.match(calls[3].url,/datasets\/dataset-one\/items/);
 });
 test('AI structured output is validated and quota errors do not trigger blind fallback', async () => {
   let calls=0;
@@ -32,6 +33,6 @@ test('Facebook hosted upload uses R2 URL rather than reading the video into memo
   assert.equal(calls[0].options.body,undefined);
 });
 test('collection normalizes tracking URLs into the same deduplication identity',()=>{
-  const list=normalizeCollected([{url:'https://instagram.com/reel/ABC123/?utm_source=x',description:'Texto',video_url:'https://cdninstagram.com/file.mp4'},{url:'https://evil.test/whatever'}],'instagram','canal');
+  const list=normalizeCollected([{url:'https://instagram.com/reel/ABC123/?utm_source=x',caption:'Texto',videoUrl:'https://cdninstagram.com/file.mp4'},{url:'https://evil.test/whatever'}],'instagram','canal');
   assert.equal(list.length,1);assert.equal(list[0].externalId,'ABC123');
 });

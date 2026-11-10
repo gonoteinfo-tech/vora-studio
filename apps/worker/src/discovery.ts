@@ -1,16 +1,16 @@
 import fs from 'node:fs/promises';
-import { BrightData, normalizeCollected, type BrightDataConfig } from '../../../packages/core/src/providers.ts';
+import { Apify, normalizeCollected, type ApifyConfig } from '../../../packages/core/src/providers.ts';
 import { integration, event, type Connection } from '../../../packages/core/src/db.ts';
 import { collectYtDlp } from '../../../packages/core/src/media.ts';
 import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import { workdir, type Context } from './context.ts';
-export async function brightData(ctx:Context,tenant:string){
- const saved=await integration<BrightDataConfig>(ctx.db,tenant,'brightdata',ctx.config.MASTER_KEY);
- const value=saved||{apiKey:ctx.config.BRIGHTDATA_KEY||'',instagramDataset:ctx.config.BRIGHTDATA_IG_DATASET,facebookDataset:ctx.config.BRIGHTDATA_FB_DATASET};
- if(!value.apiKey)throw new ProviderError('Configure a conexão Bright Data para coletar Instagram e Facebook.',401);
- return ctx.brightDataFactory?ctx.brightDataFactory(value):new BrightData(value,(url,options)=>safeJson(url,{...options,signal:ctx.signal}));
+export async function apify(ctx:Context,tenant:string){
+ const saved=await integration<ApifyConfig>(ctx.db,tenant,'apify',ctx.config.MASTER_KEY);
+ const value=saved||{apiToken:ctx.config.APIFY_API_TOKEN||'',instagramActor:ctx.config.APIFY_INSTAGRAM_ACTOR,facebookActor:ctx.config.APIFY_FACEBOOK_ACTOR};
+ if(!value.apiToken)throw new ProviderError('Configure o token da Apify em Configurações → Conexões para coletar Instagram e Facebook.',401);
+ return ctx.apifyFactory?ctx.apifyFactory(value):new Apify(value,(url,options)=>safeJson(url,{...options,signal:ctx.signal}));
 }
 async function insertResults(c:Connection,job:Job,source:any,rows:any[]){
  await c.query('SELECT id FROM tenants WHERE id=$1 FOR UPDATE',[job.tenant_id]);
@@ -32,12 +32,12 @@ export async function discover(ctx:Context,job:Job){
  if(pending>=500){await ctx.queue.defer(job,15*60000);return;}
  if(['instagram','facebook'].includes(source.platform)){
   if(source.snapshot_id){await ctx.queue.complete(job,c=>enqueue(c,{tenantId:job.tenant_id,sourceId:source.id,kind:'collect',dedupeKey:`collect:${source.snapshot_id}`,payload:{startedAt:source.snapshot_started_at}}));return;}
-  if(['triggering','unknown'].includes(source.snapshot_status)&&!job.payload.manual)throw new ProviderError('Uma coleta anterior pode ter sido iniciada sem confirmação. Confira o painel Bright Data e solicite uma nova sincronização manual.',400);
-  const provider=await brightData(ctx,job.tenant_id);
+  if(['triggering','unknown'].includes(source.snapshot_status)&&!job.payload.manual)throw new ProviderError('Uma coleta anterior pode ter sido iniciada sem confirmação. Confira a execução na Apify e solicite uma nova sincronização manual.',400);
+  const provider=await apify(ctx,job.tenant_id);
   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='triggering',snapshot_started_at=now(),last_error=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
   let snapshot:string;
   try{snapshot=await provider.trigger(source.platform,source.url,source.collect_count);}
-  catch(error){await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='unknown',last_error='O disparo da coleta não foi confirmado. Verifique o provedor antes de solicitar outra coleta.' WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));throw new ProviderError('A resposta do disparo Bright Data não foi confirmada. Confira o provedor e sincronize manualmente para tentar novamente.',400);}
+  catch(error){await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='unknown',last_error='O disparo da coleta não foi confirmado. Verifique o provedor antes de solicitar outra coleta.' WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));throw new ProviderError('A resposta do disparo da Apify não foi confirmada. Confira o provedor e sincronize manualmente para tentar novamente.',400);}
   await ctx.queue.complete(job,async c=>{
    await c.query(`UPDATE sources SET snapshot_id=$3,snapshot_status='running',snapshot_started_at=now() WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id,snapshot]);
    await enqueue(c,{tenantId:job.tenant_id,sourceId:source.id,kind:'collect',dedupeKey:`collect:${snapshot}`,payload:{startedAt:new Date().toISOString(),polls:0},runAfter:new Date(Date.now()+3000)});
@@ -51,7 +51,7 @@ export async function discover(ctx:Context,job:Job){
 export async function collect(ctx:Context,job:Job){
  const source=(await ctx.db.query('SELECT * FROM sources WHERE id=$1 AND tenant_id=$2',[job.source_id,job.tenant_id])).rows[0];
  if(!source||source.archived||!source.snapshot_id){await ctx.queue.complete(job);return;}
- const provider=await brightData(ctx,job.tenant_id);
+ const provider=await apify(ctx,job.tenant_id);
  let status:string;
  try{status=await provider.progress(source.snapshot_id);}
  catch(error){if(error instanceof ProviderError&&error.status===404)await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_id=NULL,snapshot_status='failed' WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));throw error;}

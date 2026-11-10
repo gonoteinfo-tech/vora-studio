@@ -52,7 +52,7 @@ Em **Configurações → Conexões**, configure cada estúdio individualmente:
 | Serviço | Dados necessários | Comportamento |
 |---|---|---|
 | Meta | OAuth, ou ID da conta/Página e token | A conta entra desativada. Você escolhe os destinos que quer habilitar. |
-| Bright Data | API key e datasets de Reels correspondentes | Guarda o snapshot e consulta o mesmo trabalho até terminar. |
+| Apify | Token da API; Actors de Instagram e Facebook (opcionais) | Guarda o ID do run e consulta a mesma execução até terminar. |
 | Gemini | API key | Gera descrição estruturada; o texto pode ser substituído por revisão manual. |
 | R2 | Account ID, bucket, Access Key ID, Secret Access Key, URL pública | Upload por stream; prévia protegida no painel mesmo depois da limpeza local. |
 
@@ -66,9 +66,9 @@ Configure `META_APP_ID` e `META_APP_SECRET` no servidor. No app Meta, registre e
 
 `META_API_VERSION` é fixada por configuração; confira o prazo de suporte e teste antes de mudar de versão. O limite Facebook vem conservadoramente em 60 segundos e pode ser ajustado com `FB_MAX_DURATION_SECONDS` conforme o endpoint/versão e os limites vigentes da sua conta. Vídeos fora do limite do destino são recusados com mensagem explícita, sem corte automático.
 
-### Bright Data
+### Apify
 
-Use datasets compatíveis com Reels. O coletor de perfil envia `type=discover_new`, `discover_by=url_all_reels` para Instagram, `discover_by=url` para Facebook, `limit_per_input` e `num_of_posts`. A entrada por URL de vídeo usa o mesmo dataset em modo direto. Os schemas variam por dataset; confirme os campos no painel Bright Data e ajuste `providers.ts` se seu dataset exigir outro formato.
+Em **Configurações → Conexões → Apify**, salve seu token de API. O sistema usa por padrão `apify/instagram-reel-scraper` e `apify/facebook-reels-scraper`; os IDs podem ser substituídos por Actors compatíveis. O Instagram recebe `username` (perfil ou URL de Reel), e o Facebook recebe `startUrls` com a URL da fonte ou do Reel. O worker registra o ID da execução, consulta o estado e lê o dataset da mesma execução quando terminar. Os Actors e o uso podem ter cobrança na conta Apify.
 
 O sistema não fixa coleta de apenas um Reel: a quantidade por fonte é configurável entre 1 e 50. As fontes são verificadas a cada 15 minutos. Datasets, latência, disponibilidade e cobrança pertencem ao provedor; consultar mais vezes não faz um snapshot terminar antes. Quando o disparo fica sem confirmação, o sistema pede conferência em vez de disparar outra coleta automaticamente.
 
@@ -118,7 +118,7 @@ npm run build
 npm audit --omit=dev
 ```
 
-Os testes usam PostgreSQL embarcado PGlite para SQL, sessões, autorização, fila, checkpoints e reconciliação. Há testes reais de FFmpeg e testes de contrato com transporte simulado para Bright Data, Gemini e Meta. PGlite não substitui um ensaio de concorrência com várias conexões em PostgreSQL instalado. A CI incluída roda testes, build e auditoria de dependências.
+Os testes usam PostgreSQL embarcado PGlite para SQL, sessões, autorização, fila, checkpoints e reconciliação. Há testes reais de FFmpeg e testes de contrato com transporte simulado para Apify, Gemini e Meta. PGlite não substitui um ensaio de concorrência com várias conexões em PostgreSQL instalado. A CI incluída roda testes, build e auditoria de dependências.
 
 As integrações externas, o build Docker e uma publicação real devem ser validados no ambiente de destino com as suas credenciais. Nenhum token ou acesso de conta foi fornecido durante a criação deste pacote.
 

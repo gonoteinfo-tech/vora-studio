@@ -28,7 +28,7 @@ Para latência da renderização, comece com uma tarefa CPU e duas threads, meç
 | Token Meta inválido | Reconecte a conta; os jobs não ficam repetindo um erro definitivo de credenciais. |
 | Estado de publicação desconhecido | Use Verificar publicação. Confira a rede. Não limpe checkpoints para forçar reenvio. |
 | Publicação parcial | Tente novamente somente nos destinos pendentes; os destinos publicados são preservados. |
-| Fonte sem confirmação do disparo | Confira a Bright Data antes de solicitar manualmente outra coleta; ela pode ter sido cobrada. |
+| Fonte sem confirmação do disparo | Confira a execução na Apify antes de solicitar manualmente outra coleta; ela pode ter sido cobrada. |
 
 Uma intervenção manual em publicação desconhecida deve registrar a confirmação no destino, o ID remoto e a decisão do operador. A aplicação não transforma silêncio do provedor em confirmação de falha.
 

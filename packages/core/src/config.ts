@@ -19,7 +19,7 @@ const schema = z.object({
   WORKER_LANES: z.string().default('discovery,io,cpu,publish'),
   R2_ENDPOINT: z.url().optional(), R2_BUCKET: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(), R2_SECRET_ACCESS_KEY: z.string().optional(), R2_PUBLIC_BASE_URL: z.url().optional(),
-  BRIGHTDATA_KEY: z.string().optional(), BRIGHTDATA_IG_DATASET: z.string().optional(), BRIGHTDATA_FB_DATASET: z.string().optional(),
+  APIFY_API_TOKEN: z.string().optional(), APIFY_INSTAGRAM_ACTOR: z.string().optional(), APIFY_FACEBOOK_ACTOR: z.string().optional(),
   GEMINI_API_KEY: z.string().optional()
 });
 export type Config = z.infer<typeof schema>;

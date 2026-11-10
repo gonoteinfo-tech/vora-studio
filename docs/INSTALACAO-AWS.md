@@ -14,7 +14,7 @@ Separe:
 - Acesso ao repositório privado `gonoteinfo-tech/vora-studio` no GitHub.
 - Um domínio ou subdomínio cujo DNS você possa editar. O exemplo deste guia é `studio.seudominio.com.br`.
 - Seu computador com PowerShell e cliente SSH, caso use Windows.
-- Para processar e publicar depois: credenciais de Gemini, Bright Data, Cloudflare R2 e Meta.
+- Para processar e publicar depois: credenciais de Gemini, Apify, Cloudflare R2 e Meta.
 
 Use uma instância nova e dedicada. Os comandos de instalação do Docker abaixo são para Ubuntu 24.04 x86_64. Se a máquina já hospeda outro sistema, confira especialmente quem usa as portas 80 e 443 antes de aplicar este roteiro.
 
@@ -341,7 +341,7 @@ Abra **Configurações → Conexões**:
 | Conexão | O que configurar |
 |---|---|
 | Google Gemini | Chave da API, modelo disponível na sua conta e orientações de descrição |
-| Bright Data | Chave e datasets compatíveis com Reels do Instagram/Facebook |
+| Apify | Token da API. Os Actors oficiais `apify/instagram-reel-scraper` e `apify/facebook-reels-scraper` já são selecionados automaticamente. |
 | Cloudflare R2 | Account ID, bucket, chaves de leitura/escrita do bucket e URL pública dos vídeos |
 | Meta | Conta profissional/Página e token, ou OAuth quando o aplicativo Meta estiver configurado |
 
