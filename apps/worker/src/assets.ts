@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CaptionAI, normalizeCollected } from '../../../packages/core/src/providers.ts';
+import { CaptionAI, normalizeCollected, isCollectionRejection } from '../../../packages/core/src/providers.ts';
 import { integration, event, getSettings } from '../../../packages/core/src/db.ts';
 import { downloadDirect, downloadYtDlp, ensureDisk, probeMedia, processMedia, validateMedia } from '../../../packages/core/src/media.ts';
 import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
@@ -21,7 +21,13 @@ export async function download(ctx:Context,job:Job){
    if(v.metadata.snapshotState==='triggering'&&!job.payload.manualRetry)throw new ProviderError('O disparo da coleta deste vídeo não foi confirmado. Confira o provedor antes de tentar novamente.',400);
    await ctx.queue.withLease(job,async c=>{await c.query(`UPDATE videos SET stage='downloading',metadata=metadata||$3::jsonb WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id,JSON.stringify({snapshotState:'triggering'})]);await c.query(`UPDATE pipeline_jobs SET payload=payload-'manualRetry' WHERE id=$1`,[job.id]);});
    try{snapshot=await provider.trigger(v.platform,v.source_url,1,true);}
-   catch{throw new ProviderError('A coleta deste vídeo pode ter sido iniciada sem confirmação. Confira o provedor e use Tentar novamente se necessário.',400);}
+   catch(error){
+    if(isCollectionRejection(error)){
+     await ctx.queue.withLease(job,c=>c.query(`UPDATE videos SET metadata=(metadata-'snapshotId')||'{"snapshotState":"failed"}'::jsonb WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id]));
+     throw error;
+    }
+    throw new ProviderError('A coleta deste vídeo pode ter sido iniciada sem confirmação. Confira as execuções na Apify e use Tentar novamente se necessário.',400);
+   }
    await ctx.queue.withLease(job,c=>c.query(`UPDATE videos SET metadata=metadata||$3::jsonb WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id,JSON.stringify({snapshotId:snapshot,snapshotState:'running',snapshotStartedAt:new Date().toISOString()})]));
    const {manualRetry,...pollPayload}=job.payload;
    await ctx.queue.defer(job,3000,pollPayload);return;

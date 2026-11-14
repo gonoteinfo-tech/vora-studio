@@ -2,6 +2,9 @@ import { safeJson, type HttpOptions } from './network.ts';
 import { parseVideoUrl, ProviderError, validateCaption, type Platform } from './domain.ts';
 export type JsonClient = <T = any>(url: string, options: HttpOptions) => Promise<T>;
 export interface ApifyConfig { apiToken: string; instagramActor?: string; facebookActor?: string }
+export function isCollectionRejection(error:unknown): error is ProviderError {
+  return error instanceof ProviderError&&!error.ambiguous&&[400,401,402,403,404,405,422,429].includes(error.status);
+}
 export class Apify {
   constructor(private config: ApifyConfig, private http: JsonClient = safeJson) {}
   private actor(platform: string) {
@@ -17,7 +20,15 @@ export class Apify {
     const input = platform === 'instagram'
       ? { username:[url], resultsLimit:Math.min(Math.max(1,count),50) }
       : { startUrls:[{url}], resultsLimit:Math.min(Math.max(1,count),50) };
-    const response = await this.http<any>(`https://api.apify.com/v2/acts/${this.actor(platform)}/runs`, this.options('POST',input));
+    let response:any;
+    try{response=await this.http<any>(`https://api.apify.com/v2/acts/${this.actor(platform)}/runs`,this.options('POST',input));}
+    catch(error){
+      if(isCollectionRejection(error)){
+        const messages:Record<number,string>={400:'A Apify recusou os parâmetros da coleta. Confira a URL da fonte e o Actor configurado.',401:'A Apify recusou o token de API. Atualize a conexão Apify nas configurações.',402:'A Apify recusou a coleta por limite de cobrança ou créditos. Confira o faturamento na Apify.',403:'A Apify negou acesso ao Actor. Confira as permissões do token e as condições de uso do Actor na Apify.',404:'O Actor da Apify não foi encontrado. Confira os identificadores na conexão Apify.',429:'A Apify limitou temporariamente as execuções. A coleta será tentada novamente após a espera.'};
+        throw new ProviderError(messages[error.status]||`A Apify recusou o início da coleta (HTTP ${error.status}).`,error.status,error.retryAfter);
+      }
+      throw error;
+    }
     const id=response?.data?.id;
     if(typeof id!=='string'||! /^[\w-]{3,150}$/.test(id))throw new ProviderError('A Apify não retornou um ID de execução válido.',502);
     return id;

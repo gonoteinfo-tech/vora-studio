@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { Apify, normalizeCollected, type ApifyConfig } from '../../../packages/core/src/providers.ts';
+import { Apify, normalizeCollected, isCollectionRejection, type ApifyConfig } from '../../../packages/core/src/providers.ts';
 import { integration, event, type Connection } from '../../../packages/core/src/db.ts';
 import { collectYtDlp } from '../../../packages/core/src/media.ts';
 import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
@@ -37,7 +37,14 @@ export async function discover(ctx:Context,job:Job){
   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='triggering',snapshot_started_at=now(),last_error=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
   let snapshot:string;
   try{snapshot=await provider.trigger(source.platform,source.url,source.collect_count);}
-  catch(error){await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='unknown',last_error='O disparo da coleta não foi confirmado. Verifique o provedor antes de solicitar outra coleta.' WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));throw new ProviderError('A resposta do disparo da Apify não foi confirmada. Confira o provedor e sincronize manualmente para tentar novamente.',400);}
+  catch(error){
+   if(isCollectionRejection(error)){
+    await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='failed',snapshot_started_at=NULL,last_error=$3 WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id,error.message]));
+    throw error;
+   }
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='unknown',last_error='O disparo da coleta não foi confirmado. Confira as execuções na Apify antes de sincronizar manualmente.' WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
+   throw new ProviderError('A resposta do disparo da Apify não foi confirmada. Confira as execuções na Apify e sincronize manualmente para tentar novamente.',400);
+  }
   await ctx.queue.complete(job,async c=>{
    await c.query(`UPDATE sources SET snapshot_id=$3,snapshot_status='running',snapshot_started_at=now() WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id,snapshot]);
    await enqueue(c,{tenantId:job.tenant_id,sourceId:source.id,kind:'collect',dedupeKey:`collect:${snapshot}`,payload:{startedAt:new Date().toISOString(),polls:0},runAfter:new Date(Date.now()+3000)});

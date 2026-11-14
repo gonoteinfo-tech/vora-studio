@@ -7,8 +7,51 @@ import {ProviderError} from '../packages/core/src/domain.ts';
 import {runProcess} from '../packages/core/src/media.ts';
 import {publish,verify} from '../apps/worker/src/publishing.ts';
 import {process as edit,download} from '../apps/worker/src/assets.ts';
-import {collect} from '../apps/worker/src/discovery.ts';
+import {collect,discover} from '../apps/worker/src/discovery.ts';
 import {fixture} from './fixture.ts';
+
+test('manual import can retry a rejected Apify start without an ambiguous-start lock',async t=>{
+ const f=await fixture();t.after(()=>f.close());await f.db.query('DELETE FROM publications');
+ await f.db.query(`UPDATE videos SET stage='queued',metadata='{}' WHERE id=$1`,[f.video]);
+ f.ctx.apifyFactory=()=>({trigger:async()=>{throw new ProviderError('Apify rate limit',429,'60');}} as any);
+ await enqueue(f.db,{tenantId:f.tenant,videoId:f.video,kind:'download',dedupeKey:'manual-start-rejected',payload:{version:1}});
+ const job=(await f.queue.claim('io'))!;
+ await assert.rejects(()=>download(f.ctx,job),(e:any)=>e.status===429);
+ assert.equal((await f.row()).metadata.snapshotState,'failed');
+ await f.queue.fail(job,'Apify rate limit',false,'60');await f.due();
+ f.ctx.apifyFactory=()=>({trigger:async()=>'recovered-run'} as any);
+ await download(f.ctx,(await f.queue.claim('io'))!);
+ assert.equal((await f.row()).metadata.snapshotId,'recovered-run');
+});
+
+for(const status of [401,429])test(`a confirmed collection rejection (${status}) does not freeze the source as unknown`,async t=>{
+ const f=await fixture();t.after(()=>f.close());
+ const source=(await f.db.query(`INSERT INTO sources(tenant_id,platform,handle,name,url) VALUES($1,'instagram','canal','Canal','https://instagram.com/canal') RETURNING id`,[f.tenant])).rows[0].id;
+ f.ctx.apifyFactory=()=>({trigger:async()=>{throw new ProviderError('Recusa confirmada',status,'60');}} as any);
+ await enqueue(f.db,{tenantId:f.tenant,sourceId:source,kind:'discover',dedupeKey:'rejected-start'});
+ const job=(await f.queue.claim('discovery'))!;
+ await assert.rejects(()=>discover(f.ctx,job),(e:any)=>e.status===status&&e.retryAfter==='60');
+ const row=(await f.db.query('SELECT * FROM sources WHERE id=$1',[source])).rows[0];
+ assert.equal(row.snapshot_status,'failed');assert.equal(row.snapshot_id,null);assert.equal(row.last_error,'Recusa confirmada');
+ await f.queue.fail(job,'Recusa confirmada',status===401,'60');
+ const queued=(await f.db.query('SELECT * FROM pipeline_jobs WHERE id=$1',[job.id])).rows[0];
+ assert.equal(queued.state,status===429?'available':'dead');
+ if(status===429){
+  f.ctx.apifyFactory=()=>({trigger:async()=>'confirmed-run'} as any);await f.due();
+  await discover(f.ctx,(await f.queue.claim('discovery'))!);
+  assert.equal((await f.db.query('SELECT snapshot_id FROM sources WHERE id=$1',[source])).rows[0].snapshot_id,'confirmed-run');
+ }
+});
+test('a lost collection response stays unknown and automatic retry does not start another paid run',async t=>{
+ const f=await fixture();t.after(()=>f.close());let calls=0;
+ const source=(await f.db.query(`INSERT INTO sources(tenant_id,platform,handle,name,url) VALUES($1,'instagram','canal','Canal','https://instagram.com/canal') RETURNING id`,[f.tenant])).rows[0].id;
+ f.ctx.apifyFactory=()=>({trigger:async()=>{calls++;throw new Error('connection reset');}} as any);
+ await enqueue(f.db,{tenantId:f.tenant,sourceId:source,kind:'discover',dedupeKey:'lost-start'});
+ const job=(await f.queue.claim('discovery'))!;
+ await assert.rejects(()=>discover(f.ctx,job));
+ assert.equal((await f.db.query('SELECT snapshot_status FROM sources WHERE id=$1',[source])).rows[0].snapshot_status,'unknown');
+ await assert.rejects(()=>discover(f.ctx,job));assert.equal(calls,1);
+});
 
 for(const ambiguous of [false,true])test(`a delayed verifier cannot demote a ${ambiguous?'unknown':'published'} commit`,async t=>{
  const f=await fixture();t.after(()=>f.close());let resolveOld!:(v:any)=>void,started!:()=>void,calls=0,commits=0;

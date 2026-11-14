@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Apify, CaptionAI, MetaPublisher, normalizeCollected } from '../packages/core/src/providers.ts';
 import { ProviderError } from '../packages/core/src/domain.ts';
+test('Apify rejection keeps retry information and identifies the failing integration without remote secrets',async()=>{
+ const provider=new Apify({apiToken:'fake-token'},async()=>{throw new ProviderError('remote-secret',429,'75');});
+ await assert.rejects(()=>provider.trigger('instagram','https://instagram.com/example',10),(e:any)=>e.status===429&&e.retryAfter==='75'&&e.message.includes('Apify')&&!e.message.includes('remote-secret'));
+});
 test('Apify starts an actor run, polls it, and reads that run dataset', async () => {
   const calls:any[]=[];
   const http:any=async(url:string,options:any)=>{calls.push({url,options});if(url.includes('/runs'))return {data:{id:'run-one',status:'READY',defaultDatasetId:'dataset-one'}};if(url.includes('/actor-runs/'))return {data:{id:'run-one',status:'SUCCEEDED',defaultDatasetId:'dataset-one'}};return [{url:'https://instagram.com/reel/ABC123/',caption:'Texto',videoUrl:'https://cdninstagram.com/file.mp4'}];};
