@@ -17,6 +17,8 @@ const schema = z.object({
   WORKER_PUBLISH_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(2),
   YTDLP_BIN: z.string().default('yt-dlp'), FFMPEG_BIN: z.string().default('ffmpeg'), FFPROBE_BIN: z.string().default('ffprobe'),
   WORKER_LANES: z.string().default('discovery,io,cpu,publish'),
+  COLLECTOR_PROVIDER: z.enum(['local','apify']).default('local'),
+  GALLERYDL_BIN: z.string().default('gallery-dl'),
   R2_ENDPOINT: z.url().optional(), R2_BUCKET: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(), R2_SECRET_ACCESS_KEY: z.string().optional(), R2_PUBLIC_BASE_URL: z.url().optional(),
   APIFY_API_TOKEN: z.string().optional(), APIFY_INSTAGRAM_ACTOR: z.string().optional(), APIFY_FACEBOOK_ACTOR: z.string().optional(),

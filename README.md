@@ -52,7 +52,7 @@ Em **Configurações → Conexões**, configure cada estúdio individualmente:
 | Serviço | Dados necessários | Comportamento |
 |---|---|---|
 | Meta | OAuth, ou ID da conta/Página e token | A conta entra desativada. Você escolhe os destinos que quer habilitar. |
-| Apify | Token da API; Actors de Instagram e Facebook (opcionais) | Guarda o ID do run e consulta a mesma execução até terminar. |
+| Coleta gratuita | Sessão Instagram em arquivo Netscape, quando exigida pela origem | gallery-dl na VPS; yt-dlp para links de vídeo. Sem créditos Apify no modo local. |
 | Gemini | API key | Gera descrição estruturada; o texto pode ser substituído por revisão manual. |
 | R2 | Account ID, bucket, Access Key ID, Secret Access Key, URL pública | Upload por stream; prévia protegida no painel mesmo depois da limpeza local. |
 
@@ -66,11 +66,13 @@ Configure `META_APP_ID` e `META_APP_SECRET` no servidor. No app Meta, registre e
 
 `META_API_VERSION` é fixada por configuração; confira o prazo de suporte e teste antes de mudar de versão. O limite Facebook vem conservadoramente em 60 segundos e pode ser ajustado com `FB_MAX_DURATION_SECONDS` conforme o endpoint/versão e os limites vigentes da sua conta. Vídeos fora do limite do destino são recusados com mensagem explícita, sem corte automático.
 
-### Apify
+### Coleta gratuita (padrão)
 
-Em **Configurações → Conexões → Apify**, salve seu token de API. O sistema usa por padrão `apify/instagram-reel-scraper` e `apify/facebook-reels-scraper`; os IDs podem ser substituídos por Actors compatíveis. O Instagram recebe `username` (perfil ou URL de Reel), e o Facebook recebe `startUrls` com a URL da fonte ou do Reel. O worker registra o ID da execução, consulta o estado e lê o dataset da mesma execução quando terminar. Os Actors e o uso podem ter cobrança na conta Apify.
+O modo `COLLECTOR_PROVIDER=local` usa gallery-dl para Reels de perfis Instagram e yt-dlp para links de vídeo e fontes YouTube/TikTok. Em **Configurações → Conexões → Coleta gratuita**, importe os cookies Netscape da sua sessão Instagram quando a origem exigir login. Os cookies ficam criptografados por estúdio e são usados em arquivo temporário 0600. Fontes antigas `unknown` voltam à fila local; não há fallback pago automático.
 
-O sistema não fixa coleta de apenas um Reel: a quantidade por fonte é configurável entre 1 e 50. As fontes são verificadas a cada 15 minutos. Datasets, latência, disponibilidade e cobrança pertencem ao provedor; consultar mais vezes não faz um snapshot terminar antes. Quando o disparo fica sem confirmação, o sistema pede conferência em vez de disparar outra coleta automaticamente.
+Facebook aceita links diretos de vídeos; o modo local não enumera perfis Facebook. A disponibilidade depende da origem e da sessão. Confira [instalação, sessões, limites e diagnóstico](docs/COLETA-GRATUITA.md). Para atualizar uma VPS existente, depois de `git pull`, execute `sudo sh scripts/update-free-collector.sh`.
+
+Apify permanece somente como opção explícita com `COLLECTOR_PROVIDER=apify` e as variáveis `APIFY_*`. Esse modo pode gerar cobrança na Apify.
 
 ### R2
 
@@ -80,7 +82,7 @@ Configure uma política de lifecycle no R2 para expirar artefatos após um prazo
 
 ## Pipeline e velocidade
 
-1. Coleta cria um snapshot e libera a fila. Novas consultas são jobs curtos, sem manter uma tarefa ocupada por minutos.
+1. No modo local, gallery-dl coleta metadados de Reels diretamente na VPS. Somente o modo opcional Apify usa runs assíncronos e consultas de estado.
 2. Download usa URL de CDN quando disponível; caso contrário, usa yt-dlp com proxy de saída restrito.
 3. Após o download, **descrição e edição avançam em paralelo**.
 4. FFmpeg normaliza para 1080×1920, H.264, 30 FPS, AAC estéreo, 48 kHz, faststart e logo opcional. Vídeos já compatíveis, sem logo, passam por remux em vez de nova codificação.
@@ -88,7 +90,7 @@ Configure uma política de lifecycle no R2 para expirar artefatos após um prazo
 6. Revisão manual por padrão. Publicação automática é opcional e respeita a janela local; agendamentos manuais usam o horário escolhido.
 7. Cada conta de destino tem publicação e checkpoint próprios, com intervalo reservado de forma atômica.
 
-Quatro vias: descoberta, I/O, CPU e publicação. O padrão é 2 tarefas de descoberta, 3 de I/O, 1 de CPU global e 2 de publicação. `FFMPEG_THREADS=2` limita a codificação. Os parâmetros de concorrência ficam em `.env`. Aumentar threads ou workers sem medir pode deixar a VPS mais lenta.
+Quatro vias: descoberta, I/O, CPU e publicação. No modo local, a descoberta é sequencial; no modo Apify, o padrão é 2 tarefas de descoberta. As demais vias têm 3 de I/O, 1 de CPU global e 2 de publicação. `FFMPEG_THREADS=2` limita a codificação. Os parâmetros de concorrência ficam em `.env`. Aumentar threads ou workers sem medir pode deixar a VPS mais lenta.
 
 Não há promessa de publicar em poucos segundos: a coleta, a rede e o processamento da Meta têm tempos externos. Os logs registram a duração local por etapa; meça separadamente espera de provedor, edição e confirmação de publicação.
 
@@ -110,7 +112,7 @@ Consulte [docs/OPERATIONS.md](docs/OPERATIONS.md) para backup, atualização e d
 
 ## Desenvolvimento e validação
 
-Node 24+, PostgreSQL 17, FFmpeg e yt-dlp com runtime JavaScript Node. Instale dependências com `npm ci`. `npm run dev` inicia o painel e faz proxy de `/api` para a porta 4000; `npm run dev:api` inicia a API; `npm run worker` inicia o pipeline. Configure o ambiente antes.
+Node 24+, PostgreSQL 17, FFmpeg, gallery-dl 1.32.20 e yt-dlp com runtime JavaScript Node. Instale dependências com `npm ci`. `npm run dev` inicia o painel e faz proxy de `/api` para a porta 4000; `npm run dev:api` inicia a API; `npm run worker` inicia o pipeline. Configure o ambiente antes.
 
 ```bash
 npm test

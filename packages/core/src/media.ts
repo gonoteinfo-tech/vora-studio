@@ -56,12 +56,12 @@ export async function collectYtDlp(url:string,count:number,workdir:string,config
   return text.split('\n').filter(Boolean).map(line=>{try{const v=JSON.parse(line);return {...v,url:v.webpage_url||(v.id&&url.includes('youtube.com')?`https://www.youtube.com/shorts/${v.id}`:v.url)};}catch{return null;}}).filter(Boolean);
  }finally{await proxy.close();}
 }
-export async function downloadYtDlp(url:string,workdir:string,config:Config,signal?:AbortSignal){
+export async function downloadYtDlp(url:string,workdir:string,config:Config,signal?:AbortSignal,cookieFile?:string){
  const proxy=await startEgressProxy();const guard=new AbortController();
  const abort=()=>guard.abort();signal?.addEventListener('abort',abort,{once:true});
  const watch=setInterval(async()=>{try{const files=await fs.readdir(workdir);let total=0;for(const file of files)total+=(await fs.stat(path.join(workdir,file))).size;if(total>config.MAX_DOWNLOAD_MB*1024*1024*2)guard.abort();await ensureDisk(workdir,256*1024*1024);}catch{guard.abort();}},1500);watch.unref();
  try{
-  await runProcess(config.YTDLP_BIN,[...BASE_YTDLP,'--proxy',proxy.url,'--no-playlist','--write-info-json','--restrict-filenames','--max-filesize',`${config.MAX_DOWNLOAD_MB}M`,'--match-filters',`duration <= ${config.MAX_DURATION_SECONDS}`,'-f','bv*[height<=1920]+ba/b[height<=1920]','--merge-output-format','mp4','--remux-video','mp4','--concurrent-fragments','2','-o',path.join(workdir,'original.%(ext)s'),url],{cwd:workdir,timeoutMs:600000,signal:guard.signal,maxOutput:1024*1024});
+  await runProcess(config.YTDLP_BIN,[...BASE_YTDLP,...(cookieFile?['--cookies',cookieFile]:[]),'--proxy',proxy.url,'--no-playlist','--write-info-json','--restrict-filenames','--max-filesize',`${config.MAX_DOWNLOAD_MB}M`,'--match-filters',`duration <= ${config.MAX_DURATION_SECONDS}`,'-f','bv*[height<=1920]+ba/b[height<=1920]','--merge-output-format','mp4','--remux-video','mp4','--concurrent-fragments','2','-o',path.join(workdir,'original.%(ext)s'),url],{cwd:workdir,timeoutMs:600000,signal:guard.signal,maxOutput:1024*1024});
   const files=await fs.readdir(workdir);const filename=files.find(f=>/^original\.(mp4|mkv|webm|mov)$/.test(f));
   if(!filename)throw new ProviderError('A origem não forneceu um arquivo de vídeo compatível.',400);
   let info:any={};try{info=JSON.parse(await fs.readFile(path.join(workdir,'original.info.json'),'utf8'));}catch{}

@@ -15,7 +15,7 @@ await migrate(db);await fs.mkdir(config.DATA_DIR,{recursive:true,mode:0o700});
 const handlers={discover,collect,download,caption,process:edit,upload,publish,verify,cleanup};
 const lanes=config.WORKER_LANES.split(',').filter((x):x is Lane=>['discovery','io','cpu','publish'].includes(x));
 if(!lanes.length)throw new Error('Configure ao menos uma via válida em WORKER_LANES.');
-const concurrency:Record<Lane,number>={discovery:config.WORKER_DISCOVERY_CONCURRENCY,io:config.WORKER_IO_CONCURRENCY,cpu:1,publish:config.WORKER_PUBLISH_CONCURRENCY};
+const concurrency:Record<Lane,number>={discovery:config.COLLECTOR_PROVIDER==='local'?1:config.WORKER_DISCOVERY_CONCURRENCY,io:config.WORKER_IO_CONCURRENCY,cpu:1,publish:config.WORKER_PUBLISH_CONCURRENCY};
 const controllers=new Set<AbortController>();let stopping=false;
 const healthDir=path.join(config.DATA_DIR,'health');await fs.mkdir(healthDir,{recursive:true,mode:0o700});
 const workerName=(process.env.WORKER_NAME||config.WORKER_LANES).replace(/[^a-zA-Z0-9_-]/g,'_');
@@ -47,8 +47,8 @@ async function scheduleSources(){
  try{await transaction(db,async c=>{
   const lock=(await c.query('SELECT pg_try_advisory_xact_lock(726092) AS acquired')).rows[0];if(!lock.acquired)return;
   const sources=(await c.query(`SELECT s.* FROM sources s JOIN tenants t ON t.id=s.tenant_id WHERE s.enabled=true AND s.archived=false AND s.next_sync_at<=now()
-    AND s.snapshot_status IS DISTINCT FROM 'unknown' AND s.snapshot_status IS DISTINCT FROM 'triggering' AND t.settings->>'pausePipeline' IS DISTINCT FROM 'true'
-    ORDER BY s.next_sync_at FOR UPDATE OF s SKIP LOCKED LIMIT 50`)).rows;
+    AND ($1='local' OR (s.snapshot_status IS DISTINCT FROM 'unknown' AND s.snapshot_status IS DISTINCT FROM 'triggering')) AND t.settings->>'pausePipeline' IS DISTINCT FROM 'true'
+    ORDER BY s.next_sync_at FOR UPDATE OF s SKIP LOCKED LIMIT 50`,[config.COLLECTOR_PROVIDER])).rows;
   for(const source of sources){
    const active=await c.query(`SELECT id FROM pipeline_jobs WHERE source_id=$1 AND tenant_id=$2 AND video_id IS NULL AND state IN ('available','running')`,[source.id,source.tenant_id]);
    if(!active.rows.length)await enqueue(c,{tenantId:source.tenant_id,sourceId:source.id,kind:source.snapshot_id?'collect':'discover',dedupeKey:`source:${source.id}:${Math.floor(Date.now()/900000)}`,payload:{startedAt:new Date().toISOString()}});

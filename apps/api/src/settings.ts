@@ -5,7 +5,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { DEFAULT_SETTINGS } from '../../../packages/core/src/domain.ts';
-import { event, getSettings, saveIntegration, type Database } from '../../../packages/core/src/db.ts';
+import { event, getSettings, saveIntegration, integration, transaction, type Database } from '../../../packages/core/src/db.ts';
+import {validateCookies,type CollectorSessions} from '../../../packages/core/src/collector.ts';
 import { encryptSecret } from '../../../packages/core/src/security.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import type { Config } from '../../../packages/core/src/config.ts';
@@ -27,9 +28,11 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     const integrations = (await db.query('SELECT provider,updated_at FROM integrations WHERE tenant_id=$1', [a.tenantId])).rows;
     const accounts = (await db.query('SELECT id,network,remote_id,name,enabled,last_published_at FROM accounts WHERE tenant_id=$1 ORDER BY network,name', [a.tenantId])).rows;
     const raw = (await db.query('SELECT settings FROM tenants WHERE id=$1', [a.tenantId])).rows[0].settings;
+    const collector=await integration<CollectorSessions>(db,a.tenantId,'collector',config.MASTER_KEY);
     return { settings: { ...safe, logoUrl: raw.logoPath ? `/api/assets/logo?v=${encodeURIComponent(path.basename(raw.logoPath))}` : undefined }, integrations: {
       meta: accounts.length > 0, gemini: integrations.some(i => i.provider === 'gemini') || Boolean(config.GEMINI_API_KEY),
       apify: integrations.some(i => i.provider === 'apify') || Boolean(config.APIFY_API_TOKEN),
+      collector: config.COLLECTOR_PROVIDER==='local', instagramSession:Boolean(collector?.instagramCookies), facebookSession:Boolean(collector?.facebookCookies),
       r2: integrations.some(i => i.provider === 'r2') || Boolean(config.R2_BUCKET && config.R2_ACCESS_KEY_ID && config.R2_PUBLIC_BASE_URL),
       metaOAuthAvailable: Boolean(config.META_APP_ID && config.META_APP_SECRET)
     }, accounts: accounts.map(a => ({ id: a.id, network: a.network, remoteId: a.remote_id, name: a.name, enabled: a.enabled })) };
@@ -46,8 +49,18 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     if (!r.rows[0]) throw httpError(404, 'Conta não encontrada.'); return { ok: true };
   });
   app.post('/api/integrations/:provider', async request => {
-    const a = owner(request), provider = z.enum(['gemini','apify','r2','meta']).parse((request.params as any).provider);
-    if (provider === 'gemini') {
+    const a = owner(request), provider = z.enum(['gemini','apify','collector','r2','meta']).parse((request.params as any).provider);
+    if(provider==='collector'){
+      const body=z.object({instagramCookies:z.string().max(65536).optional(),facebookCookies:z.string().max(65536).optional()}).strict().parse(request.body);
+      await transaction(db,async c=>{
+        await c.query('SELECT id FROM tenants WHERE id=$1 FOR UPDATE',[a.tenantId]);
+        const value=await integration<CollectorSessions>(c,a.tenantId,'collector',config.MASTER_KEY)||{};
+        if(body.instagramCookies!==undefined)value.instagramCookies=validateCookies(body.instagramCookies,'instagram');
+        if(body.facebookCookies!==undefined)value.facebookCookies=validateCookies(body.facebookCookies,'facebook');
+        await saveIntegration(c,a.tenantId,'collector',value,config.MASTER_KEY);
+        await c.query(`UPDATE sources SET next_sync_at=now() WHERE tenant_id=$1 AND enabled=true AND archived=false AND platform='instagram'`,[a.tenantId]);
+      });
+    } else if (provider === 'gemini') {
       const value = z.object({ apiKey: z.string().min(10).max(500) }).strict().parse(request.body);
       await saveIntegration(db, a.tenantId, provider, value, config.MASTER_KEY);
     } else if (provider === 'apify') {
@@ -68,7 +81,7 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
     await event(db, a.tenantId, 'integration', `Configuração de ${provider} salva com proteção de credenciais.`); return { ok: true };
   });
   app.delete('/api/integrations/:provider', async request => {
-    const a = owner(request), provider = z.enum(['gemini','apify','r2','meta']).parse((request.params as any).provider);
+    const a = owner(request), provider = z.enum(['gemini','apify','collector','r2','meta']).parse((request.params as any).provider);
     if (provider === 'meta') await db.query('UPDATE accounts SET enabled=false,encrypted_token=$2 WHERE tenant_id=$1', [a.tenantId, encryptSecret({}, config.MASTER_KEY, a.tenantId)]);
     else await db.query('DELETE FROM integrations WHERE tenant_id=$1 AND provider=$2', [a.tenantId, provider]);
     return { ok: true };

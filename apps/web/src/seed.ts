@@ -36,7 +36,7 @@ export function makeSeed(): Studio {
   ];
   return demoMetrics({ videos, sources, settings: { ...DEFAULT_SETTINGS, workspaceName: 'Estúdio principal' },
     accounts: [{ id: 'demo-ig', name: '@seu.estudio', network: 'instagram', enabled: true }, { id: 'demo-fb', name: 'Seu estúdio', network: 'facebook', enabled: true }],
-    integrations: { meta: true, apify: true, gemini: true, r2: true, metaOAuthAvailable: false },
+    integrations: { meta: true, collector: true, instagramSession: false, facebookSession: false, gemini: true, r2: true, metaOAuthAvailable: false },
     events: [
       { id: 'event-1', type: 'review', message: 'Um novo vídeo está pronto para sua revisão.', createdAt: new Date(now-8*60000).toISOString(), entityId: videos[0].id },
       { id: 'event-2', type: 'published', message: '“O ritmo do oceano” foi publicado na demonstração.', createdAt: new Date(now-28*60000).toISOString(), entityId: videos[5].id },

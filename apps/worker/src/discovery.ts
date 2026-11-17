@@ -6,6 +6,11 @@ import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import { workdir, type Context } from './context.ts';
+import {collectInstagram,type CollectorSessions} from '../../../packages/core/src/collector.ts';
+export async function localInstagram(ctx:Context,tenant:string,url:string,count:number,directory:string,direct=false){
+ const session=await integration<CollectorSessions>(ctx.db,tenant,'collector',ctx.config.MASTER_KEY);
+ return (ctx.localCollector||collectInstagram)(url,count,directory,ctx.config,session?.instagramCookies,ctx.signal,direct);
+}
 export async function apify(ctx:Context,tenant:string){
  const saved=await integration<ApifyConfig>(ctx.db,tenant,'apify',ctx.config.MASTER_KEY);
  const value=saved||{apiToken:ctx.config.APIFY_API_TOKEN||'',instagramActor:ctx.config.APIFY_INSTAGRAM_ACTOR,facebookActor:ctx.config.APIFY_FACEBOOK_ACTOR};
@@ -30,6 +35,22 @@ export async function discover(ctx:Context,job:Job){
  if(!source||source.archived||(!source.enabled&&!job.payload.manual)){await ctx.queue.complete(job);return;}
  const pending=Number((await ctx.db.query(`SELECT count(*)::int n FROM videos WHERE tenant_id=$1 AND deleted_at IS NULL AND stage NOT IN ('published','cancelled')`,[job.tenant_id])).rows[0].n);
  if(pending>=500){await ctx.queue.defer(job,15*60000);return;}
+ if(ctx.config.COLLECTOR_PROVIDER==='local'&&['instagram','facebook'].includes(source.platform)){
+  if(source.platform==='facebook'){
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='failed',snapshot_started_at=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
+   throw new ProviderError('O coletor gratuito aceita links diretos de vídeos do Facebook. A coleta automática de perfis Facebook exige outro provedor; adicione o Reel por URL.',400);
+  }
+  const dir=await workdir(ctx,job);
+  try{
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_id=NULL,snapshot_status='running',snapshot_started_at=now(),last_error=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
+   const rows=await localInstagram(ctx,job.tenant_id,source.url,source.collect_count,dir);
+   await ctx.queue.complete(job,c=>insertResults(c,job,source,rows));
+  }catch(error){
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='failed',snapshot_started_at=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
+   throw error;
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+  return;
+ }
  if(['instagram','facebook'].includes(source.platform)){
   if(source.snapshot_id){await ctx.queue.complete(job,c=>enqueue(c,{tenantId:job.tenant_id,sourceId:source.id,kind:'collect',dedupeKey:`collect:${source.snapshot_id}`,payload:{startedAt:source.snapshot_started_at}}));return;}
   if(['triggering','unknown'].includes(source.snapshot_status)&&!job.payload.manual)throw new ProviderError('Uma coleta anterior pode ter sido iniciada sem confirmação. Confira a execução na Apify e solicite uma nova sincronização manual.',400);
@@ -56,6 +77,7 @@ export async function discover(ctx:Context,job:Job){
  }
 }
 export async function collect(ctx:Context,job:Job){
+ if(ctx.config.COLLECTOR_PROVIDER==='local'){await discover(ctx,job);return;}
  const source=(await ctx.db.query('SELECT * FROM sources WHERE id=$1 AND tenant_id=$2',[job.source_id,job.tenant_id])).rows[0];
  if(!source||source.archived||!source.snapshot_id){await ctx.queue.complete(job);return;}
  const provider=await apify(ctx,job.tenant_id);

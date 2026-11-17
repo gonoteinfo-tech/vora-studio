@@ -7,15 +7,27 @@ import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { uploadVideo, deleteRemoteVideo } from '../../../packages/core/src/storage.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
-import { apify } from './discovery.ts';
+import { apify,localInstagram } from './discovery.ts';
+import {withCookieFile,type CollectorSessions} from '../../../packages/core/src/collector.ts';
 import { finalizeReady, jobVideo, nextJob, workdir, type Context } from './context.ts';
 async function activeVideo(ctx:Context,job:Job){const v=await jobVideo(ctx,job);if(v.deleted_at||v.stage==='cancelled'||(job.payload.version&&job.payload.version!==v.media_version)){await ctx.queue.complete(job);return null;}return v;}
 export async function download(ctx:Context,job:Job){
  const v=await activeVideo(ctx,job);if(!v)return;
  let mediaUrl=v.metadata.mediaUrl as string|undefined;
+ if(!mediaUrl&&v.platform==='instagram'&&ctx.config.COLLECTOR_PROVIDER==='local'){
+  const dir=await workdir(ctx,job);
+  try{
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE videos SET stage='downloading',updated_at=now() WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id]));
+   const rows=await localInstagram(ctx,job.tenant_id,v.source_url,1,dir,true);
+   const result=normalizeCollected(rows,v.platform,v.author).find(row=>row.externalId===v.external_id);
+   if(!result?.mediaUrl)throw new ProviderError('O coletor local não retornou um vídeo correspondente ao link.',400);
+   mediaUrl=result.mediaUrl;v.original_caption=result.caption;v.title=result.title;v.author=result.author;
+   await ctx.queue.withLease(job,c=>c.query(`UPDATE videos SET original_caption=$3,title=$4,author=$5,metadata=(metadata-'snapshotId'-'snapshotState')||$6::jsonb WHERE id=$1 AND tenant_id=$2`,[v.id,job.tenant_id,result.caption,result.title,result.author,JSON.stringify({mediaUrl,sourcePublishedAt:result.sourcePublishedAt})]));
+  }catch(error){await fs.rm(dir,{recursive:true,force:true});throw error;}
+ }
  // Manual Instagram/Facebook links use the configured scraper before falling back to yt-dlp.
  const hasApify=Boolean(ctx.config.APIFY_API_TOKEN||(await ctx.db.query(`SELECT provider FROM integrations WHERE tenant_id=$1 AND provider='apify'`,[job.tenant_id])).rows.length);
- if(!mediaUrl&&['instagram','facebook'].includes(v.platform)&&hasApify){
+ if(ctx.config.COLLECTOR_PROVIDER==='apify'&&!mediaUrl&&['instagram','facebook'].includes(v.platform)&&hasApify){
   const provider=await apify(ctx,job.tenant_id);let snapshot=v.metadata.snapshotId;
   if(!snapshot){
    if(v.metadata.snapshotState==='triggering'&&!job.payload.manualRetry)throw new ProviderError('O disparo da coleta deste vídeo não foi confirmado. Confira o provedor antes de tentar novamente.',400);
@@ -51,7 +63,11 @@ export async function download(ctx:Context,job:Job){
  let filename:string,info:any={};
  try{
   if(mediaUrl)filename=await downloadDirect(mediaUrl,path.join(dir,'original.mp4'),ctx.config.MAX_DOWNLOAD_MB*1024*1024,ctx.signal);
-  else{const result=await downloadYtDlp(v.source_url,dir,ctx.config,ctx.signal);filename=result.filename;info=result.info;}
+  else{
+   const session=await integration<CollectorSessions>(ctx.db,job.tenant_id,'collector',ctx.config.MASTER_KEY);
+   const result=v.platform==='facebook'?await withCookieFile(session?.facebookCookies,'facebook',dir,file=>downloadYtDlp(v.source_url,dir,ctx.config,ctx.signal,file)):await downloadYtDlp(v.source_url,dir,ctx.config,ctx.signal);
+   filename=result.filename;info=result.info;
+  }
   const probe=await probeMedia(filename,ctx.config);validateMedia(probe,ctx.config.MAX_DOWNLOAD_MB*1024*1024,ctx.config.MAX_DURATION_SECONDS);
   const caption=String(v.original_caption||info.description||info.title||'').slice(0,12000);
   const title=String(v.title==='Novo vídeo'?(info.title||caption.split('\n')[0]||'Vídeo importado'):v.title).slice(0,180);

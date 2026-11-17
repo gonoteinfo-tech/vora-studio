@@ -22,7 +22,7 @@ Para latência da renderização, comece com uma tarefa CPU e duas threads, meç
 |---|---|
 | Não há worker saudável | Verifique logs, reinício, banco e limites de memória. |
 | Falha de Gemini | Configure a chave, confirme modelo/cota ou escreva a descrição manual no editor. |
-| Erro de coleta | Confira dataset/schema, saldo, snapshot conhecido e último erro. |
+| Erro de coleta local | Confira a sessão em Coleta gratuita, acesso ao perfil, versão do gallery-dl e último erro da fonte. |
 | URL de CDN expirada | O download remove a URL antiga e tenta obter uma nova coleta. |
 | Sem espaço em disco | Libere arquivos fora da aplicação ou aumente o volume; não apague originais referenciados diretamente. |
 | Token Meta inválido | Reconecte a conta; os jobs não ficam repetindo um erro definitivo de credenciais. |
@@ -63,3 +63,7 @@ Conta do proprietário é criada por CLI, um estúdio por conta criada. A arquit
 A exclusão de vídeos é lógica: o registro de origem continua reservado para deduplicação e preservação do histórico de publicação. Uma URL já removida não é importada como um novo vídeo. Fontes removidas ficam arquivadas e também mantêm a identidade. Esta versão não oferece restauração desses registros pelo painel; não os exclua para apenas pausar uma fonte. Use o botão de ativação.
 
 Somente use conteúdos que você pode publicar. Guarde os registros de origem e as autorizações junto ao seu processo editorial. A aplicação preserva URL e autoria de origem, mas a coleta não concede direitos de uso.
+
+## Coleta gratuita
+
+O modo local é padrão. Fontes antigas `unknown` são elegíveis novamente sem criar runs Apify. A descoberta local é sequencial. Consulte [COLETA-GRATUITA.md](COLETA-GRATUITA.md) para instalação, sessões e limites. As orientações de snapshot/run acima valem somente para o modo opcional Apify.

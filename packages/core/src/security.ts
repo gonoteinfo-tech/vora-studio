@@ -63,7 +63,7 @@ export function validateRemoteUrl(input: string, allowedHosts: string[]): URL {
   url.hash = '';
   return url;
 }
-const secretField = /^(authorization|cookie|set-cookie|.*token.*|.*password.*|.*secret.*|api[_-]?key|credentials)$/i;
+const secretField = /^(authorization|.*cookies?.*|set-cookie|.*token.*|.*password.*|.*secret.*|api[_-]?key|credentials)$/i;
 export function redactSecrets(value: unknown): unknown {
   if (typeof value === 'string') return value
     .replace(/([?&](?:access_token|token|api_key|key|client_secret|password|code)=)[^&#\s]+/gi, '$1[oculto]')
