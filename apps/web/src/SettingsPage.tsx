@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronRight, Cloud, CloudUpload, ExternalLink, ImagePlus, KeyRound, Link2, LoaderCircle, Paintbrush, Radio, Save, Settings2, ShieldCheck, Sparkles, Upload, X, Zap } from 'lucide-react';
 import type { Settings } from '../../../packages/core/src/domain.ts';
+import { metaConnectionMessages } from '../../../packages/core/src/meta-connection-status.ts';
 import type { StudioStore } from './useStudio.ts';
 import { Button, Modal, PlatformIcon } from './components.tsx';
 import { PageTitle } from './Dashboard.tsx';
@@ -8,11 +9,26 @@ import { DEMO } from './client.ts';
 import {CollectorDialog} from './CollectorDialog.tsx';
 export function Toggle({checked,onChange,label,disabled=false}:{checked:boolean;onChange:()=>void;label:string;disabled?:boolean}){return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked?'on':''}`} disabled={disabled} onClick={onChange}><span/></button>;}
 const services=[{id:'meta',name:'Meta',description:'Instagram e Facebook no mesmo fluxo.',icon:Link2,color:'blue',letter:'∞'},{id:'collector',name:'Coleta gratuita',description:'Reels de perfis profissionais pela Meta.',icon:Radio,color:'orange',letter:'↻'},{id:'gemini',name:'Google Gemini',description:'Descrições com o seu tom e contexto.',icon:Sparkles,color:'purple',letter:'✦'},{id:'r2',name:'Cloudflare R2',description:'Seus vídeos prontos para o próximo play.',icon:Cloud,color:'orange',letter:'☁'}];
+
+function MetaConnectionNotice() {
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get('connection');
+  const discovery = params.get('purpose') === 'discovery';
+  if (status === 'success') return <div className="info-box" role="status"><Check size={18}/><p>{discovery ? 'Coleta do Instagram autorizada pela Meta.' : 'Contas da Meta conectadas. Escolha os destinos que deseja ativar.'}</p></div>;
+  if (!status || !Object.hasOwn(metaConnectionMessages, status)) return null;
+  return <div className="error-box" role="alert">
+    <strong>{discovery ? 'Conexão da coleta do Instagram' : 'Conexão com a Meta'}</strong>
+    <p>{metaConnectionMessages[status as keyof typeof metaConnectionMessages]}</p>
+    {status !== 'unavailable' && <a className="button" href={discovery ? '/api/integrations/meta/connect?purpose=discovery' : '/api/integrations/meta/connect'}>Tentar novamente</a>}
+  </div>;
+}
+
 export function SettingsPage({store}:{store:StudioStore}) {
   const s=store.studio!,[tab,setTab]=useState('connections'),[draft,setDraft]=useState<Settings>({...s.settings}),[integration,setIntegration]=useState<string|null>(null),file=useRef<HTMLInputElement>(null);
   function patch<K extends keyof Settings>(key:K,value:Settings[K]){setDraft(x=>({...x,[key]:value}));}
   const tabs=[['connections','Conexões',Link2],['general','Meu estúdio',Settings2],['publishing','Publicação',Zap],['identity','Minha marca',Paintbrush],['caption','Descrição IA',Sparkles]] as const;
   return <><PageTitle eyebrow="FEITO PARA O SEU JEITO DE CRIAR" title="Seu estúdio. Suas escolhas." subtitle="Conecte suas ferramentas, ajuste o ritmo e deixe sua marca."/>
+    {!DEMO && <MetaConnectionNotice/>}
     <div className="settings-tabs">{tabs.map(([id,label,Icon])=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}><Icon size={15}/>{label}</button>)}</div>
     {tab==='connections'?<><div className="settings-section-heading"><h2>Tudo conectado. Tudo flui.</h2><p>As conexões que levam seu conteúdo da descoberta à publicação.</p></div><div className="integrations-grid">{services.map(service=><section className="panel integration-card" key={service.id}><div className="integration-top"><span className={`service-logo service-${service.id}`}>{service.letter}</span><span className={`connection-status ${s.integrations[service.id]?'configured':''}`}><i/>{s.integrations[service.id]?(DEMO?'Exemplo configurado':'Configurado'):'Não configurado'}</span></div><h3>{service.name}</h3><p>{service.description}</p><button className="integration-configure" onClick={()=>setIntegration(service.id)}>{s.integrations[service.id]?'Gerenciar conexão':'Configurar conexão'}<ArrowUpRight size={16}/></button></section>)}</div>
       <section className="panel connected-accounts"><div className="panel-heading"><div><h3>Onde sua voz ganha espaço</h3><p>Ative as contas que podem receber suas publicações.</p></div><span className="count-pill">{s.accounts.length}</span></div>{s.accounts.length?s.accounts.map(a=><div className="connected-account" key={a.id}><span className={`destination-logo ${a.network}`}><PlatformIcon platform={a.network} size={22}/></span><span><strong>{a.name}</strong><small>{a.network==='instagram'?'Instagram profissional':'Página do Facebook'}{DEMO?' · conta de exemplo':''}</small></span><span className="account-active-label">{a.enabled?'Destino ativo':'Destino pausado'}</span><Toggle checked={a.enabled} label={`${a.enabled?'Desativar':'Ativar'} ${a.name}`} onChange={()=>store.toggleAccount(a.id)} disabled={Boolean(store.pending)}/></div>):<div className="no-accounts"><Link2 size={24}/><p>Conecte a Meta para escolher suas contas de destino.</p><Button onClick={()=>setIntegration('meta')}>Conectar contas</Button></div>}</section><div className="security-note"><ShieldCheck size={18}/><span>Credenciais protegidas no servidor. Seus dados de acesso não são exibidos novamente após salvar.</span></div>

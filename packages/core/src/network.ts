@@ -39,16 +39,23 @@ export async function safeRequest(input: string, options: HttpOptions): Promise<
   }
   throw new Error('Redirecionamento inválido.');
 }
-export async function safeJson<T = any>(url: string, options: HttpOptions): Promise<T> {
+export async function safeJson<T = any>(url: string, options: HttpOptions, inspectError?: (body: unknown) => void): Promise<T> {
   const response = await safeRequest(url, options);
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    response.body.destroy();
+    if (inspectError) {
+      let details: unknown;
+      try { details = await readJson(response, 16 * 1024); } catch { response.body.destroy(); }
+      inspectError(details);
+    } else response.body.destroy();
     throw new ProviderError(`O provedor recusou a operação (HTTP ${response.statusCode}).`, response.statusCode, response.headers['retry-after'] as string | undefined);
   }
+  return readJson<T>(response, 12 * 1024 * 1024);
+}
+async function readJson<T>(response: Dispatcher.ResponseData, maxBytes: number): Promise<T> {
   const chunks: Buffer[] = []; let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.length;
-    if (bytes > 12 * 1024 * 1024) { response.body.destroy(); throw new ProviderError('A resposta do provedor excedeu o limite permitido.', 400); }
+    if (bytes > maxBytes) { response.body.destroy(); throw new ProviderError('A resposta do provedor excedeu o limite permitido.', 400); }
     chunks.push(Buffer.from(chunk));
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) as T; }
