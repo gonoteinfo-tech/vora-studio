@@ -35,6 +35,5 @@ PY
 docker compose --profile https config --quiet
 docker compose build --pull api
 docker compose --profile https up -d --no-build --force-recreate --wait --wait-timeout 180 api worker
-docker compose exec -T worker gallery-dl --version
 docker compose --profile https ps
-printf '%s\n' 'Coletor local habilitado. Abra Configurações → Conexões → Coleta gratuita para importar a sessão do Instagram.'
+printf '%s\n' 'Abra Configurações → Conexões → Coleta gratuita e autorize a coleta com a Meta.'

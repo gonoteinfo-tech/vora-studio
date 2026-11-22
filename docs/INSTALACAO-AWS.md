@@ -14,7 +14,7 @@ Separe:
 - Acesso ao repositório privado `gonoteinfo-tech/vora-studio` no GitHub.
 - Um domínio ou subdomínio cujo DNS você possa editar. O exemplo deste guia é `studio.seudominio.com.br`.
 - Seu computador com PowerShell e cliente SSH, caso use Windows.
-- Para processar e publicar depois: credenciais de Gemini, Cloudflare R2 e Meta; sessão Instagram para a coleta gratuita quando exigida.
+- Para processar e publicar depois: credenciais de Gemini, Cloudflare R2 e Meta; autorização da Meta para a coleta do Instagram.
 
 Use uma instância nova e dedicada. Os comandos de instalação do Docker abaixo são para Ubuntu 24.04 x86_64. Se a máquina já hospeda outro sistema, confira especialmente quem usa as portas 80 e 443 antes de aplicar este roteiro.
 
@@ -341,7 +341,7 @@ Abra **Configurações → Conexões**:
 | Conexão | O que configurar |
 |---|---|
 | Google Gemini | Chave da API, modelo disponível na sua conta e orientações de descrição |
-| Coleta gratuita | gallery-dl e yt-dlp já instalados no Docker. Importe cookies Netscape da sessão Instagram quando necessário; veja [o guia](COLETA-GRATUITA.md). |
+| Coleta gratuita | Autorize a coleta de perfis profissionais do Instagram pela Meta; veja [o guia](COLETA-GRATUITA.md). |
 | Cloudflare R2 | Account ID, bucket, chaves de leitura/escrita do bucket e URL pública dos vídeos |
 | Meta | Conta profissional/Página e token, ou OAuth quando o aplicativo Meta estiver configurado |
 

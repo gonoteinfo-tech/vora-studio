@@ -6,10 +6,11 @@ import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import { workdir, type Context } from './context.ts';
-import {collectInstagram,type CollectorSessions} from '../../../packages/core/src/collector.ts';
-export async function localInstagram(ctx:Context,tenant:string,url:string,count:number,directory:string,direct=false){
- const session=await integration<CollectorSessions>(ctx.db,tenant,'collector',ctx.config.MASTER_KEY);
- return (ctx.localCollector||collectInstagram)(url,count,directory,ctx.config,session?.instagramCookies,ctx.signal,direct);
+import {collectInstagramReels,type InstagramDiscoveryConnection} from '../../../packages/core/src/instagram-discovery.ts';
+export async function officialInstagram(ctx:Context,tenant:string,handle:string,count:number,externalId?:string){
+ const connection=await integration<InstagramDiscoveryConnection>(ctx.db,tenant,'instagram-discovery',ctx.config.MASTER_KEY);
+ if(!connection)throw new ProviderError('Autorize uma conta profissional em Configurações → Conexões → Coleta gratuita.',401);
+ return collectInstagramReels({connection,version:ctx.config.META_API_VERSION,appSecret:ctx.config.META_APP_SECRET,handle,count,externalId,signal:ctx.signal,http:ctx.instagramGraph });
 }
 export async function apify(ctx:Context,tenant:string){
  const saved=await integration<ApifyConfig>(ctx.db,tenant,'apify',ctx.config.MASTER_KEY);
@@ -40,15 +41,14 @@ export async function discover(ctx:Context,job:Job){
    await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='failed',snapshot_started_at=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
    throw new ProviderError('O coletor gratuito aceita links diretos de vídeos do Facebook. A coleta automática de perfis Facebook exige outro provedor; adicione o Reel por URL.',400);
   }
-  const dir=await workdir(ctx,job);
   try{
    await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_id=NULL,snapshot_status='running',snapshot_started_at=now(),last_error=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
-   const rows=await localInstagram(ctx,job.tenant_id,source.url,source.collect_count,dir);
+   const rows=await officialInstagram(ctx,job.tenant_id,source.handle,source.collect_count);
    await ctx.queue.complete(job,c=>insertResults(c,job,source,rows));
   }catch(error){
    await ctx.queue.withLease(job,c=>c.query(`UPDATE sources SET snapshot_status='failed',snapshot_started_at=NULL WHERE id=$1 AND tenant_id=$2`,[source.id,job.tenant_id]));
    throw error;
-  }finally{await fs.rm(dir,{recursive:true,force:true});}
+  }
   return;
  }
  if(['instagram','facebook'].includes(source.platform)){

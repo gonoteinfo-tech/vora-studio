@@ -52,7 +52,7 @@ Em **Configurações → Conexões**, configure cada estúdio individualmente:
 | Serviço | Dados necessários | Comportamento |
 |---|---|---|
 | Meta | OAuth, ou ID da conta/Página e token | A conta entra desativada. Você escolhe os destinos que quer habilitar. |
-| Coleta gratuita | Sessão Instagram em arquivo Netscape, quando exigida pela origem | gallery-dl na VPS; yt-dlp para links de vídeo. Sem créditos Apify no modo local. |
+| Coleta gratuita | Conta profissional autorizada pela Meta | Coleta pela API da Meta e yt-dlp para links de vídeo. |
 | Gemini | API key | Gera descrição estruturada; o texto pode ser substituído por revisão manual. |
 | R2 | Account ID, bucket, Access Key ID, Secret Access Key, URL pública | Upload por stream; prévia protegida no painel mesmo depois da limpeza local. |
 
@@ -68,7 +68,7 @@ Configure `META_APP_ID` e `META_APP_SECRET` no servidor. No app Meta, registre e
 
 ### Coleta gratuita (padrão)
 
-O modo `COLLECTOR_PROVIDER=local` usa gallery-dl para Reels de perfis Instagram e yt-dlp para links de vídeo e fontes YouTube/TikTok. Em **Configurações → Conexões → Coleta gratuita**, importe os cookies Netscape da sua sessão Instagram quando a origem exigir login. Os cookies ficam criptografados por estúdio e são usados em arquivo temporário 0600. Fontes antigas `unknown` voltam à fila local; não há fallback pago automático.
+O modo `COLLECTOR_PROVIDER=local` coleta Reels de perfis profissionais do Instagram pela API oficial da Meta. Em **Configurações → Conexões → Coleta gratuita**, autorize uma conta profissional vinculada a uma Página. O arquivo de vídeo precisa ser disponibilizado pela Meta. O yt-dlp atende links de vídeo e fontes YouTube/TikTok.
 
 Facebook aceita links diretos de vídeos; o modo local não enumera perfis Facebook. A disponibilidade depende da origem e da sessão. Confira [instalação, sessões, limites e diagnóstico](docs/COLETA-GRATUITA.md). Para atualizar uma VPS existente, depois de `git pull`, execute `sudo sh scripts/update-free-collector.sh`.
 
@@ -82,7 +82,7 @@ Configure uma política de lifecycle no R2 para expirar artefatos após um prazo
 
 ## Pipeline e velocidade
 
-1. No modo local, gallery-dl coleta metadados de Reels diretamente na VPS. Somente o modo opcional Apify usa runs assíncronos e consultas de estado.
+1. No modo local, a API da Meta retorna Reels de perfis profissionais com arquivo disponível. Somente o modo opcional Apify usa runs assíncronos e consultas de estado.
 2. Download usa URL de CDN quando disponível; caso contrário, usa yt-dlp com proxy de saída restrito.
 3. Após o download, **descrição e edição avançam em paralelo**.
 4. FFmpeg normaliza para 1080×1920, H.264, 30 FPS, AAC estéreo, 48 kHz, faststart e logo opcional. Vídeos já compatíveis, sem logo, passam por remux em vez de nova codificação.
@@ -112,7 +112,7 @@ Consulte [docs/OPERATIONS.md](docs/OPERATIONS.md) para backup, atualização e d
 
 ## Desenvolvimento e validação
 
-Node 24+, PostgreSQL 17, FFmpeg, gallery-dl 1.32.20 e yt-dlp com runtime JavaScript Node. Instale dependências com `npm ci`. `npm run dev` inicia o painel e faz proxy de `/api` para a porta 4000; `npm run dev:api` inicia a API; `npm run worker` inicia o pipeline. Configure o ambiente antes.
+Node 24+, PostgreSQL 17, FFmpeg e yt-dlp com runtime JavaScript Node. Instale dependências com `npm ci`. `npm run dev` inicia o painel e faz proxy de `/api` para a porta 4000; `npm run dev:api` inicia a API; `npm run worker` inicia o pipeline. Configure o ambiente antes.
 
 ```bash
 npm test

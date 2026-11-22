@@ -22,7 +22,7 @@ Para latência da renderização, comece com uma tarefa CPU e duas threads, meç
 |---|---|
 | Não há worker saudável | Verifique logs, reinício, banco e limites de memória. |
 | Falha de Gemini | Configure a chave, confirme modelo/cota ou escreva a descrição manual no editor. |
-| Erro de coleta local | Confira a sessão em Coleta gratuita, acesso ao perfil, versão do gallery-dl e último erro da fonte. |
+| Erro de coleta local | Confira a autorização da Meta em Coleta gratuita, o tipo de perfil e o último erro da fonte. |
 | URL de CDN expirada | O download remove a URL antiga e tenta obter uma nova coleta. |
 | Sem espaço em disco | Libere arquivos fora da aplicação ou aumente o volume; não apague originais referenciados diretamente. |
 | Token Meta inválido | Reconecte a conta; os jobs não ficam repetindo um erro definitivo de credenciais. |

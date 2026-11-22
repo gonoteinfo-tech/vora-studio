@@ -1,6 +1,6 @@
 # Coleta gratuita de Reels na VPS
 
-O modo `COLLECTOR_PROVIDER=local` usa [gallery-dl](https://github.com/mikf/gallery-dl) 1.32.20 para fontes Instagram e [yt-dlp](https://github.com/yt-dlp/yt-dlp) para downloads de links e fontes YouTube/TikTok. Não usa créditos nem faz chamadas à Apify. A VPS, o Gemini, o R2 e os demais serviços mantêm seus próprios custos e limites.
+O modo `COLLECTOR_PROVIDER=local` usa a API oficial da Meta para perfis profissionais do Instagram e yt-dlp para links de vídeo e fontes YouTube/TikTok. A coleta não consome créditos da Apify. A VPS, o Gemini e o R2 mantêm seus próprios custos e limites.
 
 ## Atualizar a instalação AWS existente
 
@@ -15,35 +15,27 @@ sudo sh scripts/update-free-collector.sh
 
 Se houver alterações locais no código, revise antes de puxar. O script gera backup do banco e do `.env`, habilita o modo local, corrige somente os três parâmetros de concorrência se estiverem inválidos, constrói a imagem e espera os healthchecks de API e worker. Não gera outra MASTER_KEY. Os backups `.env.before-local-*` contêm segredos e ficam protegidos em 0600; mantenha o `.env` em 0600.
 
-Instalações novas usam o modo local por padrão. O Docker já fornece gallery-dl e yt-dlp. Para desenvolvimento fora do Docker, instale `gallery-dl==1.32.20` e defina `GALLERYDL_BIN` se necessário.
+## Autorizar a coleta do Instagram
 
-## Conectar a sessão do Instagram
+1. Se você ainda estiver na versão que aceita cookies do Instagram, pause as fontes Instagram, remova a sessão salva no painel e confirme o alerta pelo aplicativo do Instagram. Depois atualize a VPS.
+2. Abra **Configurações → Conexões → Coleta gratuita → Autorizar coleta com a Meta**. Selecione uma Página vinculada a uma conta profissional do Instagram. O aplicativo Meta usa a mesma URL de retorno da publicação: `https://SEU-DOMINIO/api/integrations/meta/callback`.
+3. Autorize a leitura. A Meta exige `instagram_basic`, `instagram_manage_insights` e `pages_read_engagement` para Business Discovery. O VORA também pede `pages_show_list` para localizar a conta vinculada. Alguns vínculos via Business Manager exigem permissões adicionais conforme a documentação da Meta.
+4. Ative uma fonte profissional em **Fontes**, clique em **Sincronizar** e confira o status. Se o painel ainda mostrar uma sessão antiga do Instagram, clique em **Salvar configuração** para removê-la do banco.
 
-1. Abra Configurações → Conexões → Coleta gratuita.
-2. Importe um arquivo de cookies Netscape `.txt` exportado de uma sessão sua conectada no Instagram. Exporte somente os cookies de `instagram.com`; arquivos com cookies de outros serviços são recusados.
-3. Salve e clique em Sincronizar na fonte. A fila automática também volta a verificar fontes antigas em `unknown` no modo local.
-4. Se houver desafio, sessão expirada ou limite de acesso, confira sua conta no próprio Instagram e renove o arquivo quando necessário.
+A coleta usa um token de usuário criptografado no banco. Para autorizar, o administrador precisa configurar `META_APP_ID` e `META_APP_SECRET` e habilitar no aplicativo Meta as permissões aplicáveis. Se a Meta revogar o token ou ele expirar, renove a autorização no painel.
 
-Consulte as [opções de cookies do gallery-dl](https://gdl-org.github.io/docs/options.html) para exportação a partir de um navegador suportado. Cookies dão acesso à sessão: importe-os apenas no seu VORA por HTTPS e não os envie no chat ou em issues. O aplicativo não pede a senha do Instagram.
+Perfis profissionais podem ser coletados quando a Meta concede acesso e retorna um arquivo. A Meta pode omitir o arquivo de Reels com áudio licenciado ou com download desativado. Para perfis pessoais, a coleta automática via Meta não está disponível. Links diretos adicionados manualmente usam yt-dlp sem sessão do Instagram, quando a origem permite acesso público. O Facebook oferece links diretos com sessão opcional, e YouTube e TikTok continuam com yt-dlp.
 
-As sessões são criptografadas por estúdio. O painel recebe apenas indicadores de configuração; a sessão não retorna na API. Durante uma tarefa, o arquivo é criado em `/tmp` com permissão 0600 e removido em `finally`. O `/tmp` do container é temporário. Erros de subprocesso não imprimem stdout/stderr bruto. Envio ao servidor não comprova que a sessão ainda será aceita pela plataforma.
-
-## Limites reais
-
-- Instagram: perfis/Reels públicos acessíveis à sessão. A coleta anônima pode ser recusada; cookies normalmente são necessários para perfis. Não há garantia contra bloqueios ou alterações do Instagram.
-- Facebook: links diretos de vídeos/Reels via yt-dlp, com sessão opcional. A enumeração automática de perfis Facebook não é suportada neste modo e retorna mensagem explícita. Fontes Facebook existentes são preservadas.
-- YouTube/TikTok: mantêm a coleta por yt-dlp e podem ter restrições da origem.
-- A descoberta local usa uma tarefa por vez e respeita a espera do gallery-dl entre requisições. Quantidade por fonte entre 1 e 50; ciclo de verificação de 15 minutos. Lotes grandes podem levar vários minutos: o prazo cresce com a quantidade, com teto de 20 minutos. Comece com 5 a 10 Reels por fonte. A deduplicação existente continua ativa.
+[Referência da Meta para Business Discovery](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/business_discovery)
 
 ## Diagnóstico
 
 ```bash
 sudo docker compose --profile https ps
-sudo docker compose exec -T worker gallery-dl --version
 sudo docker compose logs --since=10m --tail=80 worker
 ```
 
-O healthcheck comprova atividade do worker, não acesso ao Instagram. Uma coleta real depende de sessão válida e acesso de rede na VPS. As execuções de coleta antigas na Apify não são canceladas remotamente pelo VORA; confira o Console Apify se houver algum run ainda em andamento.
+O healthcheck comprova atividade do worker. Para confirmar a coleta, sincronize uma fonte profissional após autorizar a Meta. As execuções antigas na Apify podem ser consultadas no console da Apify.
 
 ## Opção legada com Apify
 
