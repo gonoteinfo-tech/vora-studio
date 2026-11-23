@@ -11,6 +11,7 @@ import { encryptSecret } from '../../../packages/core/src/security.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import type { Config } from '../../../packages/core/src/config.ts';
 import { requireAuth, owner, httpError } from './auth.ts';
+import { validateMetaDestination } from './meta-destination.ts';
 import { sendLocalFile } from './videos.ts';
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const settingsSchema = z.object({
@@ -21,7 +22,7 @@ const settingsSchema = z.object({
   captionPrompt: z.string().min(20).max(4000).optional(), watermarkPosition: z.enum(['bottom-right','bottom-left','top-right','top-left']).optional(),
   watermarkScale: z.number().int().min(5).max(35).optional(), retainDays: z.number().int().min(1).max(30).optional(), pausePipeline: z.boolean().optional()
 }).strict();
-export async function registerSettings(app: FastifyInstance, db: Database, config: Config) {
+export async function registerSettings(app: FastifyInstance, db: Database, config: Config, metaHttp = safeJson) {
   app.get('/api/settings', async request => {
     const a = requireAuth(request), all = await getSettings(db, a.tenantId);
     const safe = Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map(k => [k, (all as any)[k]]));
@@ -72,11 +73,10 @@ export async function registerSettings(app: FastifyInstance, db: Database, confi
       const value = z.object({ accountId: z.string().regex(/^[a-f0-9]{32}$/), bucket: z.string().regex(/^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$/), accessKeyId: z.string().min(10).max(300), secretAccessKey: z.string().min(10).max(500), publicBaseUrl: z.url().max(500).refine(v => { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && !u.port; }, 'Use uma URL HTTPS pública.') }).strict().parse(request.body);
       await saveIntegration(db, a.tenantId, provider, value, config.MASTER_KEY);
     } else {
-      const value = z.object({ network: z.enum(['instagram','facebook']), remoteId: z.string().regex(/^\d{5,30}$/), name: z.string().trim().min(1).max(100), accessToken: z.string().min(20).max(2000) }).strict().parse(request.body);
-      // Validate that this token can actually access the specified account before storing it.
-      await safeJson(`https://graph.facebook.com/${config.META_API_VERSION}/${value.remoteId}?fields=id&access_token=${encodeURIComponent(value.accessToken)}`, { allowedHosts: ['graph.facebook.com'] });
+      const value = z.object({ network: z.enum(['instagram','facebook']), remoteId: z.string().trim().regex(/^\d{5,30}$/), name: z.string().trim().min(1).max(100), accessToken: z.string().trim().min(20).max(2000) }).strict().parse(request.body);
+      const secret = await validateMetaDestination(value, config, app.log, metaHttp);
       await db.query(`INSERT INTO accounts(tenant_id,network,remote_id,name,encrypted_token,enabled) VALUES($1,$2,$3,$4,$5,false)
-        ON CONFLICT(tenant_id,network,remote_id) DO UPDATE SET encrypted_token=EXCLUDED.encrypted_token,name=EXCLUDED.name`, [a.tenantId, value.network, value.remoteId, value.name, encryptSecret({ accessToken: value.accessToken }, config.MASTER_KEY, a.tenantId)]);
+        ON CONFLICT(tenant_id,network,remote_id) DO UPDATE SET encrypted_token=EXCLUDED.encrypted_token,name=EXCLUDED.name`, [a.tenantId, value.network, value.remoteId, value.name, encryptSecret(secret, config.MASTER_KEY, a.tenantId)]);
     }
     await event(db, a.tenantId, 'integration', `Configuração de ${provider} salva com proteção de credenciais.`); return { ok: true };
   });

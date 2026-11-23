@@ -66,7 +66,7 @@ export function validateRemoteUrl(input: string, allowedHosts: string[]): URL {
 const secretField = /^(authorization|.*cookies?.*|set-cookie|.*token.*|.*password.*|.*secret.*|api[_-]?key|credentials)$/i;
 export function redactSecrets(value: unknown): unknown {
   if (typeof value === 'string') return value
-    .replace(/([?&](?:access_token|token|api_key|key|client_secret|password|code)=)[^&#\s]+/gi, '$1[oculto]')
+    .replace(/([?&](?:access_token|token|api_key|key|client_secret|appsecret_proof|password|code)=)[^&#\s]+/gi, '$1[oculto]')
     .replace(/\b(Bearer|OAuth)\s+[^\s,;"']+/gi, '$1 [oculto]');
   if (Array.isArray(value)) return value.map(redactSecrets);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, secretField.test(key) ? '[oculto]' : redactSecrets(item)]));

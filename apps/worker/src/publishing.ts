@@ -5,6 +5,7 @@ import { enqueue, type Job } from '../../../packages/core/src/queue.ts';
 import { ProviderError, retryDelay } from '../../../packages/core/src/domain.ts';
 import { nextAutomaticSlot } from '../../../packages/core/src/scheduling.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
+import type { MetaDestinationSecret } from '../../../packages/core/src/meta-security.ts';
 import { aggregatePublication, type Context } from './context.ts';
 async function publication(ctx:Context,job:Job){
  const r=await ctx.db.query(`SELECT p.*,a.network,a.remote_id,a.name AS account_name,a.encrypted_token,a.enabled,
@@ -13,7 +14,14 @@ async function publication(ctx:Context,job:Job){
    JOIN videos v ON v.id=p.video_id AND v.tenant_id=p.tenant_id WHERE p.id=$1 AND p.tenant_id=$2`,[job.payload.publicationId,job.tenant_id]);
  if(!r.rows[0])throw new ProviderError('Publicação não encontrada.',400);return r.rows[0];
 }
-function publisher(ctx:Context,p:any){const secret=decryptSecret<{accessToken?:string}>(p.encrypted_token,ctx.config.MASTER_KEY,p.tenant_id);if(!secret.accessToken)throw new ProviderError('Reconecte esta conta nas configurações da Meta.',401);return ctx.metaFactory?ctx.metaFactory(secret.accessToken):new MetaPublisher(ctx.config.META_API_VERSION,secret.accessToken,(url,options)=>safeJson(url,{...options,signal:ctx.signal}));}
+function publisher(ctx:Context,p:any) {
+ const secret = decryptSecret<MetaDestinationSecret>(p.encrypted_token,ctx.config.MASTER_KEY,p.tenant_id);
+ if (!secret.accessToken) throw new ProviderError('Reconecte esta conta nas configurações da Meta.',401);
+ if (ctx.metaFactory) return ctx.metaFactory(secret.accessToken);
+ const appSecret = secret.requiresAppSecret ? ctx.config.META_APP_SECRET : undefined;
+ if (secret.requiresAppSecret && !appSecret) throw new ProviderError('Configure META_APP_SECRET no servidor para publicar neste destino.',401);
+ return new MetaPublisher(ctx.config.META_API_VERSION,secret.accessToken,(url,options)=>safeJson(url,{...options,signal:ctx.signal}),appSecret);
+}
 function verification(job:Job,p:any,phase='container'){return {tenantId:job.tenant_id,videoId:p.video_id,kind:'verify' as const,dedupeKey:`verify:${phase}:${p.id}:g${p.generation}`,payload:{publicationId:p.id,automatic:Boolean(p.automatic),startedAt:new Date().toISOString(),polls:0},runAfter:new Date(Date.now()+5000)};}
 async function failed(ctx:Context,job:Job,p:any,message:string,clearContainer=false){
  await ctx.queue.complete(job,async c=>{const changed=await c.query(`UPDATE publications SET status='failed',last_error=$3,container_id=CASE WHEN $4 THEN NULL ELSE container_id END

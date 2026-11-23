@@ -1,4 +1,4 @@
-import {createHmac} from 'node:crypto';
+import {metaAppSecretProof} from './meta-security.ts';
 import {parseVideoUrl, ProviderError} from './domain.ts';
 import {MEDIA_HOSTS, safeJson, type HttpOptions} from './network.ts';
 import {validateRemoteUrl} from './security.ts';
@@ -44,7 +44,7 @@ export async function collectInstagramReels({connection, version, appSecret, han
   const limit = Math.min(50, Math.max(1, count));
   const endpoint = `https://graph.facebook.com/${version}/${account.id}${ownAccount ? '/media' : ''}`;
   const options: HttpOptions = {allowedHosts: ['graph.facebook.com'], headers: {Authorization: `Bearer ${connection.accessToken}`}, signal, redirects: 0, timeoutMs: 20000};
-  const proof = appSecret ? createHmac('sha256', appSecret).update(connection.accessToken).digest('hex') : undefined;
+  const proof = appSecret ? metaAppSecretProof(connection.accessToken, appSecret) : undefined;
   const reels = new Map<string, Reel>();
   let cursor: string | undefined;
   let withheld = false;

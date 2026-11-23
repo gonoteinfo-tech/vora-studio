@@ -1,5 +1,6 @@
 import { safeJson, type HttpOptions } from './network.ts';
 import { parseVideoUrl, ProviderError, validateCaption, type Platform } from './domain.ts';
+import { metaAppSecretProof } from './meta-security.ts';
 export type JsonClient = <T = any>(url: string, options: HttpOptions) => Promise<T>;
 export interface ApifyConfig { apiToken: string; instagramActor?: string; facebookActor?: string }
 export function isCollectionRejection(error:unknown): error is ProviderError {
@@ -97,12 +98,16 @@ export class CaptionAI {
   }
 }
 export class MetaPublisher {
-  constructor(private version:string,private accessToken:string,private http:JsonClient=safeJson) {}
+  private readonly proof?: string;
+  constructor(private version:string,private accessToken:string,private http:JsonClient=safeJson, appSecret?: string) {
+    this.proof = appSecret ? metaAppSecretProof(accessToken, appSecret) : undefined;
+  }
   private async call<T=any>(path:string,params:Record<string,string>={},commit=false,method:'GET'|'POST'='POST'):Promise<T>{
     const query=new URLSearchParams(params);
+    if (this.proof) query.set('appsecret_proof', this.proof);
     const url=`https://graph.facebook.com/${this.version}/${path}${method==='GET'&&query.size?'?'+query:''}`;
     try {
-      const result=await this.http<any>(url,{allowedHosts:['graph.facebook.com'],method,headers:{Authorization:`Bearer ${this.accessToken}`,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:method==='POST'?query.toString():undefined,timeoutMs:40_000});
+      const result=await this.http<any>(url,{allowedHosts:['graph.facebook.com'],method,headers:{Authorization:`Bearer ${this.accessToken}`,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:method==='POST'?query.toString():undefined,timeoutMs:40_000,redirects:0});
       if(result.error){const code=Number(result.error.code);const status=code===190?401:[4,17,32,613,80004].includes(code)?429:result.error.is_transient?503:400;throw new ProviderError(`A Meta recusou a operação (código ${Number.isFinite(code)?code:'não informado'}).`,status,undefined,commit&&status>=500);}
       return result;
     } catch(error) {

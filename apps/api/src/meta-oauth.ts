@@ -1,10 +1,10 @@
-import { createHmac } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { randomToken, sessionDigest, encryptSecret } from '../../../packages/core/src/security.ts';
 import { safeJson } from '../../../packages/core/src/network.ts';
 import { transaction, event, saveIntegration, type Database } from '../../../packages/core/src/db.ts';
 import { ProviderError } from '../../../packages/core/src/domain.ts';
 import type { MetaConnectionStatus } from '../../../packages/core/src/meta-connection-status.ts';
+import { metaAppSecretProof, metaErrorDetails, type MetaDestinationSecret } from '../../../packages/core/src/meta-security.ts';
 import type {InstagramDiscoveryConnection} from '../../../packages/core/src/instagram-discovery.ts';
 import type { Config } from '../../../packages/core/src/config.ts';
 import { owner } from './auth.ts';
@@ -30,23 +30,18 @@ export async function registerMetaOAuth(app: FastifyInstance, db: Database, conf
 
   async function graph<T>(step: GraphStep, path: string, params: URLSearchParams, accessToken?: string) {
     if (accessToken) {
-      params.set('appsecret_proof', createHmac('sha256', config.META_APP_SECRET!).update(accessToken).digest('hex'));
+      params.set('appsecret_proof', metaAppSecretProof(accessToken, config.META_APP_SECRET!));
     }
-    let code: number | undefined;
-    let subcode: number | undefined;
+    let details = metaErrorDetails(undefined);
     try {
       return await http<T>(`${graphBase}${path}?${params}`, {
         allowedHosts: ['graph.facebook.com'],
         redirects: 0,
         timeoutMs: 20_000,
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      }, body => {
-        const error = (body as {error?: {code?: unknown; error_subcode?: unknown}} | null)?.error;
-        if (typeof error?.code === 'number' && Number.isSafeInteger(error.code)) code = error.code;
-        if (typeof error?.error_subcode === 'number' && Number.isSafeInteger(error.error_subcode)) subcode = error.error_subcode;
-      });
+      }, body => { details = metaErrorDetails(body); });
     } catch (error) {
-      app.log.warn({ step, status: error instanceof ProviderError ? error.status : undefined, metaCode: code, metaSubcode: subcode }, 'Falha na conexão OAuth com a Meta.');
+      app.log.warn({ step, status: error instanceof ProviderError ? error.status : undefined, metaCode: details.code, metaSubcode: details.subcode }, 'Falha na conexão OAuth com a Meta.');
       throw new MetaOAuthError(step);
     }
   }
@@ -117,7 +112,8 @@ export async function registerMetaOAuth(app: FastifyInstance, db: Database, conf
     if (!publishingPages.length) return finish('no-pages');
     await transaction(db, async c => {
       for (const page of publishingPages) {
-        const enc = encryptSecret({ accessToken: page.access_token }, config.MASTER_KEY, a.tenantId);
+        const secret: MetaDestinationSecret = {accessToken: page.access_token, requiresAppSecret: true};
+        const enc = encryptSecret(secret, config.MASTER_KEY, a.tenantId);
         await c.query(`INSERT INTO accounts(tenant_id,network,remote_id,name,encrypted_token) VALUES($1,'facebook',$2,$3,$4) ON CONFLICT(tenant_id,network,remote_id) DO UPDATE SET name=EXCLUDED.name,encrypted_token=EXCLUDED.encrypted_token`, [a.tenantId, page.id, page.name, enc]);
         if (page.instagram_business_account) await c.query(`INSERT INTO accounts(tenant_id,network,remote_id,name,encrypted_token) VALUES($1,'instagram',$2,$3,$4) ON CONFLICT(tenant_id,network,remote_id) DO UPDATE SET name=EXCLUDED.name,encrypted_token=EXCLUDED.encrypted_token`, [a.tenantId, page.instagram_business_account.id, page.instagram_business_account.username || page.name, enc]);
       }
