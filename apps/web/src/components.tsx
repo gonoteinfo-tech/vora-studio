@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronRight, Clock3, Facebook, Instagram, LoaderCircle, MoreHorizontal, Play, Plus, Radio, RefreshCw, Search, SlidersHorizontal, Sparkles, Trash2, X, Youtube, type LucideIcon } from 'lucide-react';
 import { STAGE_LABELS, type Platform, type Video } from '../../../packages/core/src/domain.ts';
-import { duration, relativeTime } from './helpers.ts';
+import { duration, relativeTime, shortDate } from './helpers.ts';
 
 export function Brand({small=false}:{small?:boolean}) {return <div className={`brand ${small?'small':''}`}><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M3 9h10l9 23 10-23h9L25 40h-9z" fill="currentColor"/><path d="M16 2h9l-5 11z" fill="var(--accent)"/></svg><span>vora<span className="brand-period">.</span></span>{!small&&<span className="brand-studio">STUDIO</span>}</div>;}
 export function PlatformIcon({platform,size=16}:{platform:Platform|string;size?:number}) {const Icon=platform==='instagram'?Instagram:platform==='facebook'?Facebook:platform==='youtube'?Youtube:null;return Icon?<Icon size={size}/>:<svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-label="TikTok"><path d="M16.5 2c.3 2.7 1.8 4.3 4.5 4.5v4a11 11 0 0 1-4.5-1.4v7.1a6.2 6.2 0 1 1-5.4-6.1v4.1a2.2 2.2 0 1 0 1.4 2V2z"/></svg>;}
@@ -38,7 +38,7 @@ export function VideoCard({video,onOpen,onDelete,selected=false,onSelect}:{video
       <div className="cover-bottom"><span className="mini-source">@{video.author||'importação manual'}</span><span className="duration">{duration(video.duration)}</span></div>
       {['processing','downloading','captioning','uploading'].includes(video.stage)&&<div className="cover-progress"><i style={{width:`${video.progress}%`}}/></div>}
     </div>
-    <div className="video-card-body"><h3><button onClick={onOpen}>{video.title}</button></h3><p className="video-meta"><span>{video.platform==='youtube'?'Shorts':'Reel'}</span><i/> <span>{relativeTime(video.createdAt)}</span></p>
+    <div className="video-card-body"><h3><button onClick={onOpen}>{video.title}</button></h3><p className="video-meta"><span>{video.platform==='youtube'?'Shorts':'Reel'}</span><i/> <span>{relativeTime(video.createdAt)}</span>{video.stage==='scheduled'&&video.scheduledAt&&<><i/><span>Agenda {shortDate(video.scheduledAt,'America/Sao_Paulo')}</span></>}{video.stage==='published'&&video.publishedAt&&<><i/><span>Publicado {relativeTime(video.publishedAt)}</span></>}</p>
       <div className="card-divider"/><div className="video-card-footer"><span className="destination-icons">{(video.destinations.length?video.destinations:['instagram','facebook']).map(p=><span key={p} title={p}><PlatformIcon platform={p} size={13}/></span>)}</span>
       <button className="text-button review-button" onClick={onOpen}>{video.stage==='review'?'Revisar':video.stage==='published'?'Ver publicação':'Ver detalhes'}<ArrowUpRight size={14}/></button>
       <div className="menu-wrap"><IconButton icon={MoreHorizontal} label={`Mais ações: ${video.title}`} onClick={()=>setMenu(!menu)}/>{menu&&<><button className="menu-scrim" tabIndex={-1} aria-label="Fechar ações" onClick={()=>setMenu(false)}/><div className="dropdown card-dropdown"><button onClick={()=>{setMenu(false);onOpen();}}><Play size={14}/>Abrir vídeo</button>{onDelete&&!['publishing','unknown'].includes(video.stage)&&<button className="danger-text" onClick={()=>{setMenu(false);onDelete();}}><Trash2 size={14}/>Remover da biblioteca</button>}</div></>}</div>

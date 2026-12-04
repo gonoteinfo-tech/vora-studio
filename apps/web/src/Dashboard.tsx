@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronRight, CircleCheck, Clock3, Layers3, LayoutGrid, List, MoreHorizontal, Play, Plus, Radio, SlidersHorizontal, Sparkles, Workflow, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, CalendarClock, Check, CheckCheck, ChevronRight, Clock3, Database, Layers3, LayoutGrid, List, MoreHorizontal, Play, Plus, Radio, ShieldCheck, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import type { Video } from '../../../packages/core/src/domain.ts';
 import type { StudioStore } from './useStudio.ts';
 import { Button, EmptyState, IconButton, PlatformBadge, PlatformIcon, SearchField, Status, VideoCard } from './components.tsx';
-import { filterVideos, relativeTime, shortDate } from './helpers.ts';
+import { filterVideos, formatBytes, relativeTime, shortDate } from './helpers.ts';
 import { api, DEMO } from './client.ts';
 
 export function PageTitle({eyebrow,title,subtitle,children}:{eyebrow?:string;title:string;subtitle:string;children?:React.ReactNode}){return <div className="page-heading"><div>{eyebrow&&<div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions">{children}</div></div>;}
@@ -23,18 +23,97 @@ export function VideoCollection({store,onOpen,onDelete,onAdd,compact=false,searc
     {!compact&&filtered.length>0&&<div className="collection-count">Exibindo {filtered.length} {filtered.length===1?'vídeo':'vídeos'} da biblioteca{fetching&&<span> · Atualizando…</span>}{cursor&&<div style={{marginTop:15}}><Button onClick={loadMore} disabled={fetching}>Carregar mais vídeos</Button></div>}</div>}
   </section>;
 }
+
+const PLATFORMS=[{key:'instagram',label:'Instagram'},{key:'facebook',label:'Facebook'},{key:'youtube',label:'YouTube'},{key:'tiktok',label:'TikTok'}] as const;
+
+function dayKeyInTimezone(date: Date, timezone: string) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+function last7Days(timezone: string) {
+  const days: { key: string; label: string; date: Date }[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    days.push({ key: dayKeyInTimezone(d, timezone), label: new Intl.DateTimeFormat('pt-BR', { timeZone: timezone, weekday: 'short' }).format(d).replace('.', ''), date: d });
+  }
+  return days;
+}
+
 export function Dashboard({store,onOpen,onDelete,onAdd,navigate}:{store:StudioStore;onOpen:(v:Video)=>void;onDelete:(v:Video)=>void;onAdd:()=>void;navigate:(p:string)=>void}) {
   const s=store.studio!,m=s.metrics;
-  const ready=s.videos.filter(v=>['ready','review'].includes(v.stage)).length;
-  const cards=[{label:'Fontes ativas',value:m.activeSources,detail:'Novas descobertas, sempre',icon:Radio,color:'green'},{label:'Em produção',value:m.processing,detail:'Do link ao vídeo final',icon:Layers3,color:'purple'},{label:'Para revisar',value:m.review,detail:'Seu olhar faz a diferença',icon:CheckCheck,color:'orange'},{label:'Publicados hoje',value:m.publishedToday,detail:'Seu conteúdo no mundo',icon:ArrowUpRight,color:'blue'}];
-  const upcoming=s.videos.filter(v=>v.stage==='scheduled').sort((a,b)=>Date.parse(a.scheduledAt!)-Date.parse(b.scheduledAt!));
+  const reviewList=s.videos.filter(v=>v.stage==='review');
+  const failedList=s.videos.filter(v=>['failed','unknown','partial'].includes(v.stage));
+  const processingList=s.videos.filter(v=>['queued','downloading','captioning','processing','uploading','publishing'].includes(v.stage));
+  const scheduledList=s.videos.filter(v=>v.stage==='scheduled'&&v.scheduledAt).sort((a,b)=>Date.parse(a.scheduledAt!)-Date.parse(b.scheduledAt!));
+  const publishedList=s.videos.filter(v=>v.stage==='published'&&v.publishedAt).sort((a,b)=>Date.parse(b.publishedAt!)-Date.parse(a.publishedAt!));
+  const totalPublished=s.videos.filter(v=>v.stage==='published').length;
+  const sourceErrors=s.sources.filter(x=>x.lastError);
+  const enabledAccounts=s.accounts.filter(a=>a.enabled);
+  const configuredIntegrations=['meta','collector','gemini','r2'].filter(id=>s.integrations[id]).length;
+  const totalCollected=s.sources.reduce((acc,x)=>acc+(x.collected||0),0);
+  const jobsAgg=Array.isArray(s.jobs)?s.jobs:[];
+  const jobCount=(state:string)=>jobsAgg.reduce((acc:any,j:any)=>acc+((j.state===state)?(Number(j.n)||0):0),0);
+  const deadJobs=jobCount('dead'),runningJobs=jobCount('running'),queuedJobs=jobCount('available');
+  const hasJobData=jobsAgg.length>0;
+  const paused=s.settings.pausePipeline;
+  const todayLabel=new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'long',timeZone:s.settings.timezone}).format(new Date());
+  const oldestReview=reviewList.length?reviewList.slice().sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt))[0]:null;
+  const nextScheduled=scheduledList[0];
+  const trendDays=last7Days(s.settings.timezone);
+  const trendByDay=new Map<string,number>();
+  (Array.isArray(s.trend)?s.trend:[]).forEach((t:any)=>{const key=t.publish_date||t.day;if(key)trendByDay.set(String(key).slice(0,10),Number(t.published)||0);});
+  const trend=trendDays.map(d=>({...d,value:trendByDay.get(d.key)||0}));
+  const trendTotal=trend.reduce((acc,d)=>acc+d.value,0);
+  const trendMax=Math.max(1,...trend.map(d=>d.value));
+  const attention:{tone:string;title:string;detail:string;action:string;target:string}[]=[];
+  if(failedList.length)attention.push({tone:'danger',title:`${failedList.length} ${failedList.length===1?'vídeo precisa':'vídeos precisam'} de atenção`,detail:'Falha, publicação parcial ou verificação pendente.',action:'Ver na biblioteca',target:'library'});
+  if(reviewList.length)attention.push({tone:'warn',title:`${reviewList.length} ${reviewList.length===1?'vídeo aguardando':'vídeos aguardando'} revisão`,detail:oldestReview?`O mais antigo está esperando ${relativeTime(oldestReview.createdAt)}.`:'Revise a descrição antes de publicar.',action:'Revisar agora',target:'library'});
+  if(deadJobs>0)attention.push({tone:'danger',title:`${deadJobs} ${deadJobs===1?'tarefa travada':'tarefas travadas'} na fila`,detail:'Jobs em estado morto no pipeline. Verifique o pipeline.',action:'Ver pipeline',target:'pipeline'});
+  if(sourceErrors.length)attention.push({tone:'warn',title:`${sourceErrors.length} ${sourceErrors.length===1?'fonte com erro':'fontes com erro'} na última coleta`,detail:sourceErrors.slice(0,2).map(x=>`@${x.handle}`).join(' · '),action:'Ver fontes',target:'sources'});
+  if(!enabledAccounts.length)attention.push({tone:'warn',title:'Nenhum destino ativo',detail:'Ative uma conta da Meta para publicar ou agendar.',action:'Ir para configurações',target:'settings'});
+  if(paused)attention.push({tone:'info',title:'Pipeline pausado',detail:'Novas tarefas aguardam até você retomar. Operações já iniciadas podem terminar.',action:'Ver pipeline',target:'pipeline'});
+  const cards=[
+    {label:'Para revisar',value:m.review,detail:oldestReview?`Mais antigo há ${relativeTime(oldestReview.createdAt).replace('há ','')}`:'Nada pendente',icon:CheckCheck,color:'orange',target:'library'},
+    {label:'Em produção',value:m.processing,detail:processingList.length?`${processingList.length} ${processingList.length===1?'vídeo':'vídeos'} no fluxo`:'Nenhum vídeo processando',icon:Layers3,color:'purple',target:'pipeline'},
+    {label:'Agendados',value:scheduledList.length,detail:nextScheduled?`Próximo: ${shortDate(nextScheduled.scheduledAt!,s.settings.timezone)}`:'Nenhum agendamento',icon:CalendarClock,color:'blue',target:'calendar'},
+    {label:'Publicados hoje',value:m.publishedToday,detail:`${totalPublished} publicados no total`,icon:ArrowUpRight,color:'green',target:'library'},
+    {label:'Fontes ativas',value:m.activeSources,detail:`${totalCollected} conteúdos coletados`,icon:Radio,color:'green',target:'sources'},
+    {label:'Armazenamento',value:formatBytes(m.storageBytes||0),detail:`${m.totalVideos} ${m.totalVideos===1?'vídeo':'vídeos'} na biblioteca`,icon:Database,color:'blue',target:'library'},
+  ];
   return <>
-    <PageTitle eyebrow="SEU ESPAÇO DE CRIAÇÃO" title="Tudo flui melhor por aqui." subtitle="Boas descobertas. Conteúdo bem cuidado. Próximas publicações."><Button variant="primary" icon={Plus} onClick={onAdd}>Adicionar vídeo</Button></PageTitle>
-    <div className="stats-grid">{cards.map((c,i)=><button className="stat-card" key={c.label} onClick={()=>navigate(i===0?'sources':i===1?'pipeline':'library')}><div className="stat-top"><span>{c.label}</span><span className={`stat-icon ${c.color}`}><c.icon size={16}/></span></div><div className="stat-number">{String(c.value).padStart(2,'0')}<svg viewBox="0 0 94 34" className={`sparkline spark-${c.color}`} aria-hidden="true"><path d={i%2===0?'M2 29L14 25L24 29L36 16L47 20L58 10L69 16L81 5L92 9':'M2 26L13 30L24 18L35 24L47 12L58 16L69 6L80 10L92 3'} fill="none" strokeWidth="2" strokeLinecap="round"/><path d={i%2===0?'M2 29L14 25L24 29L36 16L47 20L58 10L69 16L81 5L92 9L92 34H2z':'M2 26L13 30L24 18L35 24L47 12L58 16L69 6L80 10L92 3L92 34H2z'} stroke="none" opacity=".07"/></svg></div><p><span className={`tiny-dot ${c.color}`}/>{c.detail}</p></button>)}</div>
-    <section className="studio-hero"><div className="hero-content"><span className="hero-label"><span className="live-dot"/>SEU CONTEÚDO, NO FLUXO CERTO</span><h2>Da descoberta<br/>ao próximo <span>play.</span></h2><p>Um estúdio inteiro cuidando do caminho.<br/>Você fica com a parte de criar.</p><Button variant="dark" icon={ArrowUpRight} onClick={()=>navigate('pipeline')}>Explorar meu pipeline</Button></div><div className="hero-art" aria-hidden="true"><div className="orbital orbit-one"/><div className="orbital orbit-two"/><span className="orbit-plus plus-one">+</span><span className="orbit-plus plus-two">+</span><div className="hero-photo photo-back"><img src="/assets/city.jpg" alt=""/><span>Novos olhares</span></div><div className="hero-photo photo-front"><img src="/assets/aurora.jpg" alt=""/><div className="hero-photo-caption"><span><Play size={13} fill="currentColor"/>00:38</span><b>O mundo<br/>em movimento.</b></div><span className="hero-video-network"><PlatformIcon platform="instagram" size={18}/></span></div><div className="floating-done"><span><Check size={14}/></span>Pronto para o próximo passo<ArrowUpRight size={13}/></div><div className="floating-spark"><Sparkles size={25}/></div></div></section>
-    <div className="section-heading"><div><h2>Sua próxima publicação está aqui<span className="count-pill">{s.videos.length}</span></h2><p>Revise os detalhes e dê o próximo passo.</p></div><button className="text-button" onClick={()=>navigate('library')}>Ver biblioteca<ArrowRight size={15}/></button></div>
+    <PageTitle eyebrow="VISÃO GERAL" title="Seu estúdio em um olhar." subtitle={`${todayLabel} · Fuso ${s.settings.timezone} · ${m.totalVideos} ${m.totalVideos===1?'vídeo':'vídeos'} na biblioteca`}><Button variant="primary" icon={Plus} onClick={onAdd}>Adicionar vídeo</Button></PageTitle>
+    {attention.length>0?<section className="attention-strip" aria-label="Itens que precisam de atenção">{attention.map((a,i)=><div key={i} className={`attention-item ${a.tone}`}><span className="attention-icon"><AlertTriangle size={17}/></span><div><strong>{a.title}</strong><p>{a.detail}</p></div><button className="text-button" onClick={()=>navigate(a.target)}>{a.action}<ArrowRight size={14}/></button></div>)}</section>:<section className="attention-strip attention-ok" aria-label="Nada pendente"><span className="attention-icon"><Check size={17}/></span><div><strong>Tudo em dia.</strong><p>Nenhum vídeo aguardando revisão, falha ou tarefa travada na fila.</p></div></section>}
+    <div className="stats-grid">{cards.map(c=><button className="stat-card" key={c.label} onClick={()=>navigate(c.target)}><div className="stat-top"><span>{c.label}</span><span className={`stat-icon ${c.color}`}><c.icon size={16}/></span></div><div className="stat-number">{typeof c.value==='number'?String(c.value).padStart(2,'0'):c.value}</div><p><span className={`tiny-dot ${c.color}`}/>{c.detail}</p></button>)}</div>
+    <div className="insight-grid">
+      <div className="insight-column">
+        <section className="panel"><div className="panel-heading"><div><h3>Próximas publicações</h3><p>{scheduledList.length?`${scheduledList.length} agendadas · a próxima sai ${nextScheduled?shortDate(nextScheduled.scheduledAt!,s.settings.timezone):''}`:'Nada agendado por enquanto.'}</p></div><button className="text-button" onClick={()=>navigate('calendar')}>Calendário<ArrowUpRight size={13}/></button></div><div className="upcoming-list">{scheduledList.slice(0,4).map(v=><button key={v.id} className="upcoming-row" onClick={()=>onOpen(v)}>{v.thumbnail&&<img src={v.thumbnail} alt=""/>}<span className="upcoming-row-info"><strong>{v.title}</strong><small><Clock3 size={12}/>{shortDate(v.scheduledAt!,s.settings.timezone)} · @{v.author||'importação manual'}</small><small><PlatformIcon platform={v.platform} size={12}/>{v.destinations.length?v.destinations.join(' · '):'Destinos a definir'}</small></span><ChevronRight size={15}/></button>)}{!scheduledList.length&&<p className="panel-empty muted">Escolha um vídeo pronto e agende o melhor horário. <button className="text-button" onClick={()=>navigate('calendar')}>Abrir calendário<ArrowRight size={13}/></button></p>}</div></section>
+        <section className="panel"><div className="panel-heading"><div><h3>Publicados recentemente</h3><p>{publishedList.length?`${publishedList.length} publicações · ${m.publishedToday} hoje`:'Nenhuma publicação ainda.'}</p></div><button className="text-button" onClick={()=>navigate('library')}>Ver biblioteca<ArrowUpRight size={13}/></button></div><div className="upcoming-list">{publishedList.slice(0,4).map(v=><button key={v.id} className="upcoming-row" onClick={()=>onOpen(v)}>{v.thumbnail&&<img src={v.thumbnail} alt=""/>}<span className="upcoming-row-info"><strong>{v.title}</strong><small><Check size={12}/>{v.publishedAt?`Publicado ${relativeTime(v.publishedAt)}`:'Publicado'}</small><small><PlatformIcon platform={v.platform} size={12}/>{v.destinations.length?v.destinations.join(' · '):'Instagram · Facebook'}</small></span><ChevronRight size={15}/></button>)}{!publishedList.length&&<p className="panel-empty muted">Suas publicações concluídas aparecerão aqui.</p>}</div></section>
+      </div>
+      <div className="insight-column">
+        <section className="panel"><div className="panel-heading"><div><h3>Publicações nos últimos 7 dias</h3><p>{trendTotal} {trendTotal===1?'publicação':'publicações'} no período</p></div><span className="panel-kpi"><TrendingUp size={15}/>{trendTotal}</span></div><div className="trend-chart" role="img" aria-label={`Publicações nos últimos 7 dias: ${trendTotal} no total`}>{trend.map(d=><div key={d.key} className="trend-bar-wrap"><span className="trend-value">{d.value||''}</span><div className="trend-bar" style={{height:`${Math.max(d.value>0?12:4,(d.value/trendMax)*100)}%`}} title={`${d.value} publicações`}/><span className="trend-label">{d.label}</span></div>)}</div><p className="trend-note">Contagem real de vídeos com data de publicação, por dia, no fuso {s.settings.timezone}.</p></section>
+        <section className="panel"><div className="panel-heading"><div><h3>Saúde do sistema</h3><p>{paused?'Pipeline pausado':'Pipeline em funcionamento'}</p></div><span className={`health-pill ${paused?'paused':''}`}><span className={`live-dot ${paused?'paused':''}`}/>{paused?'Pausado':'Ativo'}</span></div><dl className="health-list">
+          <div><dt>Fila de tarefas</dt><dd>{hasJobData?`${runningJobs} em execução · ${queuedJobs} aguardando · ${deadJobs} travadas`:'Sem dados de fila nesta prévia'}</dd></div>
+          <div><dt>Publicação automática</dt><dd>{s.settings.autoPublish?`Ativa · janela ${s.settings.scheduleStart}–${s.settings.scheduleEnd}`:`Desativada · revisão manual · janela ${s.settings.scheduleStart}–${s.settings.scheduleEnd}`}</dd></div>
+          <div><dt>Intervalo entre posts</dt><dd>{s.settings.publishInterval} min por conta</dd></div>
+          <div><dt>Contas de destino</dt><dd>{enabledAccounts.length} de {s.accounts.length} ativas{enabledAccounts.length?` · ${enabledAccounts.map(a=>a.name).join(', ')}`:''}</dd></div>
+          <div><dt>Integrações</dt><dd>{configuredIntegrations} de 4 configuradas (Meta, coleta, Gemini e R2)</dd></div>
+          <div><dt>Armazenamento</dt><dd>{formatBytes(m.storageBytes||0)} · originais guardados por {s.settings.retainDays} {s.settings.retainDays===1?'dia':'dias'}</dd></div>
+        </dl></section>
+      </div>
+    </div>
+    <section className="panel performance-panel"><div className="panel-heading"><div><h3>Desempenho por fonte e destino</h3><p>De onde vem o conteúdo e para onde ele vai.</p></div><button className="text-button" onClick={()=>navigate('sources')}>Ver fontes<ArrowUpRight size={13}/></button></div><div className="performance-grid">
+      <div><h4>Por plataforma</h4>{PLATFORMS.map(p=>{const pub=s.videos.filter(v=>v.platform===p.key&&v.stage==='published').length;const sch=s.videos.filter(v=>v.platform===p.key&&v.stage==='scheduled').length;const rev=s.videos.filter(v=>v.platform===p.key&&v.stage==='review').length;return <div key={p.key} className="performance-row"><PlatformBadge platform={p.key}/><strong>{p.label}</strong><span>{pub} publicados</span><span>{sch} agendados</span><span>{rev} para revisar</span></div>;})}</div>
+      <div><h4>Fontes que mais entregam</h4>{[...s.sources].sort((a,b)=>(b.collected||0)-(a.collected||0)).slice(0,4).map(x=><div key={x.id} className="performance-row"><span className="source-avatar avatar-0">{x.name.slice(0,2).toUpperCase()}</span><strong>{x.name}</strong><span>@{x.handle}</span><span>{x.collected} coletados</span><span>{x.lastSyncAt?`Última coleta ${relativeTime(x.lastSyncAt)}`:'Sem coleta ainda'}</span></div>)}{!s.sources.length&&<p className="panel-empty muted">Nenhuma fonte cadastrada.</p>}</div>
+    </div></section>
+    <div className="section-heading"><div><h2>Na biblioteca agora<span className="count-pill">{s.videos.length}</span></h2><p>Os conteúdos mais recentes, prontos para o próximo passo.</p></div><button className="text-button" onClick={()=>navigate('library')}>Ver biblioteca<ArrowRight size={15}/></button></div>
     <VideoCollection store={store} onOpen={onOpen} onDelete={onDelete} onAdd={onAdd} compact/>
-    <div className="dashboard-bottom"><section className="panel activity-panel"><div className="panel-heading"><h3>O estúdio não para<span className="subtle-dot"/></h3><button className="text-button" onClick={()=>navigate('pipeline')}>Atividade<ArrowUpRight size={13}/></button></div><div className="activity-list">{s.events.slice(0,3).map(e=><button key={e.id} className="activity-item" onClick={()=>{const v=s.videos.find(x=>x.id===e.entityId);v?onOpen(v):navigate('pipeline');}}><span className={`activity-icon ${e.type==='published'?'green':e.type==='scheduled'?'purple':'orange'}`}>{e.type==='published'?<Check size={14}/>:e.type==='scheduled'?<Clock3 size={14}/>:<Play size={14}/>}</span><span><strong>{e.message}</strong><small>{relativeTime(e.createdAt)}</small></span><ChevronRight size={14}/></button>)}{s.events.length===0&&<p className="muted panel-empty">As atividades do seu estúdio aparecerão aqui.</p>}</div></section><section className="panel next-panel"><div className="panel-heading"><h3>No próximo play</h3><button className="text-button" onClick={()=>navigate('calendar')}>Calendário<ArrowUpRight size={13}/></button></div>{upcoming[0]?<button className="upcoming-video" onClick={()=>onOpen(upcoming[0])}><img src={upcoming[0].thumbnail||'/assets/forest.jpg'} alt=""/><span><span className="upcoming-date"><Clock3 size={12}/>{shortDate(upcoming[0].scheduledAt!,s.settings.timezone)}</span><strong>{upcoming[0].title}</strong><small><PlatformIcon platform="instagram" size={12}/>Instagram<span>·</span><PlatformIcon platform="facebook" size={12}/>Facebook</small></span><ArrowUpRight size={17}/></button>:<div className="next-empty"><div><Clock3 size={22}/></div><span><strong>Deixe o próximo post no ponto.</strong><small>Escolha um vídeo pronto e agende seu horário.</small></span><IconButton icon={Plus} label="Abrir calendário" onClick={()=>navigate('calendar')}/></div>}<div className="panel-bottom-note"><span className="live-dot"/>{ready>0?`${ready} vídeos esperando o seu próximo passo`:'Seu próximo conteúdo começa com um link'}</div></section></div>
+    <div className="dashboard-bottom"><section className="panel activity-panel"><div className="panel-heading"><h3>Atividade recente<span className="subtle-dot"/></h3><button className="text-button" onClick={()=>navigate('pipeline')}>Atividade<ArrowUpRight size={13}/></button></div><div className="activity-list">{s.events.slice(0,6).map(e=><button key={e.id} className="activity-item" onClick={()=>{const v=s.videos.find(x=>x.id===e.entityId);v?onOpen(v):navigate('pipeline');}}><span className={`activity-icon ${e.type==='published'?'green':e.type==='scheduled'?'purple':'orange'}`}>{e.type==='published'?<Check size={14}/>:e.type==='scheduled'?<Clock3 size={14}/>:<Play size={14}/>}</span><span><strong>{e.message}</strong><small>{relativeTime(e.createdAt)}</small></span><ChevronRight size={14}/></button>)}{s.events.length===0&&<p className="muted panel-empty">As atividades do seu estúdio aparecerão aqui.</p>}</div></section><section className="panel"><div className="panel-heading"><h3>Seu estúdio, em números</h3><span className="count-pill">{s.settings.workspaceName}</span></div><dl className="health-list">
+      <div><dt>Estúdio</dt><dd>{s.settings.workspaceName}</dd></div>
+      <div><dt>Fuso horário</dt><dd>{s.settings.timezone}</dd></div>
+      <div><dt>Janela automática</dt><dd>{s.settings.scheduleStart}–{s.settings.scheduleEnd}</dd></div>
+      <div><dt>Intervalo entre posts</dt><dd>{s.settings.publishInterval} min por conta</dd></div>
+      <div><dt>Guardar originais</dt><dd>{s.settings.retainDays} {s.settings.retainDays===1?'dia':'dias'}</dd></div>
+      <div><dt>Modelo de descrição</dt><dd>{s.settings.geminiModel}</dd></div>
+    </dl><div className="panel-bottom-note"><ShieldCheck size={14}/>Revisão manual {s.settings.autoPublish?'desativada — publicação automática ativa':'ativada por padrão'} · {enabledAccounts.length} {enabledAccounts.length===1?'destino ativo':'destinos ativos'}</div></section></div>
     {DEMO&&<p className="demo-footer">Prévia interativa · Conteúdos e contas ilustrativos · Nenhuma publicação externa</p>}
   </>;
 }
